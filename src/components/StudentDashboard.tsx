@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -8,8 +8,11 @@ import {
   Clock,
   Eye,
   FileCheck2,
+  History,
+  House,
   KeyRound,
   Lock,
+  LogOut,
   Play,
   ShieldCheck,
   X,
@@ -32,6 +35,7 @@ import { RichInlineText, RichQuestionContent } from './RichQuestionContent';
 import { AnimatedModal } from './ui/AnimatedModal';
 import { PageTransition } from './ui/PageTransition';
 import { PaginationBar } from './ui/PaginationBar';
+import { MobileBottomNav } from './ui/MobileBottomNav';
 import {
   PastelStatusPill,
   ResponsiveDataTable,
@@ -231,6 +235,28 @@ export const StudentDashboard = memo(function StudentDashboard({
     exam: Exam | undefined;
   } | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const [activeSection, setActiveSection] = useState<'home' | 'exams' | 'history'>('home');
+  const examsSectionRef = useRef<HTMLElement | null>(null);
+  const historySectionRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const y = window.scrollY + 140;
+      const historyTop = historySectionRef.current?.offsetTop ?? Number.POSITIVE_INFINITY;
+      const examsTop = examsSectionRef.current?.offsetTop ?? Number.POSITIVE_INFINITY;
+
+      if (historySectionRef.current && y >= historyTop - 40) {
+        setActiveSection('history');
+      } else if (examsSectionRef.current && y >= examsTop - 40) {
+        setActiveSection('exams');
+      } else {
+        setActiveSection('home');
+      }
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const publishedExams = useMemo(
     () => exams.filter((e) => e.status === 'published'),
@@ -427,6 +453,53 @@ export const StudentDashboard = memo(function StudentDashboard({
   );
   const readyExamsCount = visibleExams.length - submittedExamsCount;
 
+  const scrollToSection = useCallback((section: 'home' | 'exams' | 'history') => {
+    setActiveSection(section);
+    if (section === 'home') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const target = section === 'exams' ? examsSectionRef.current : historySectionRef.current;
+    if (target) {
+      const top = target.getBoundingClientRect().top + window.scrollY - 88;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    }
+  }, []);
+
+  const mobileNavItems = useMemo(
+    () => [
+      {
+        id: 'home',
+        label: 'Beranda',
+        icon: House,
+        active: activeSection === 'home',
+        onClick: () => scrollToSection('home'),
+      },
+      {
+        id: 'exams',
+        label: 'Ujian',
+        icon: FileCheck2,
+        active: activeSection === 'exams',
+        onClick: () => scrollToSection('exams'),
+      },
+      {
+        id: 'history',
+        label: 'Riwayat',
+        icon: History,
+        active: activeSection === 'history',
+        onClick: () => scrollToSection('history'),
+      },
+      {
+        id: 'logout',
+        label: 'Keluar',
+        icon: LogOut,
+        active: false,
+        onClick: onLogout,
+      },
+    ],
+    [activeSection, onLogout, scrollToSection],
+  );
+
   return (
     <div className="min-h-[100dvh] w-full max-w-full overflow-x-clip bg-slate-50 flex flex-col">
       <AppHeader
@@ -436,7 +509,7 @@ export const StudentDashboard = memo(function StudentDashboard({
         onLogout={onLogout}
       />
 
-      <main className="flex-1 min-w-0 max-w-6xl w-full mx-auto p-3.5 sm:p-6 lg:p-8">
+      <main className="flex-1 min-w-0 max-w-6xl w-full mx-auto p-3.5 sm:p-6 lg:p-8 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-6 lg:pb-8">
         <PageTransition
           transitionKey={`siswa-beranda-${currentUser.id}`}
           scrollKey={`siswa_${currentUser.id}_beranda`}
@@ -514,7 +587,7 @@ export const StudentDashboard = memo(function StudentDashboard({
         </section>
 
         {/* Published Exams List (Filtered by Student Class & Today/Active Only) */}
-        <section className="space-y-4">
+        <section ref={examsSectionRef} id="siswa-section-exams" className="space-y-4 scroll-mt-20">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-slate-900">
@@ -589,7 +662,7 @@ export const StudentDashboard = memo(function StudentDashboard({
 
         {/* Attempt History */}
         {myAttempts.length > 0 && (
-          <section className="bg-white rounded-xl border border-slate-200 overflow-visible sm:overflow-hidden">
+          <section ref={historySectionRef} id="siswa-section-history" className="bg-white rounded-xl border border-slate-200 overflow-visible sm:overflow-hidden scroll-mt-20">
             <div className="px-5 py-4 border-b border-slate-200 rounded-t-xl">
               <h2 className="text-base font-bold text-slate-900">Riwayat Pengerjaan Saya</h2>
             </div>
@@ -1028,6 +1101,12 @@ export const StudentDashboard = memo(function StudentDashboard({
           </>
         )}
       </AnimatedModal>
+
+      <MobileBottomNav
+        items={mobileNavItems}
+        accent="indigo"
+        ariaLabel="Navigasi utama siswa"
+      />
     </div>
   );
 });

@@ -24,6 +24,7 @@ import {
 import { OptimizedImage } from "./ui/OptimizedImage";
 import { PageTransition } from "./ui/PageTransition";
 import { ViewSkeleton, ViewSkeletonVariant } from "./ui/ViewSkeleton";
+import { MobileBottomNav, MobileBottomNavAccent, MobileBottomNavItem } from "./ui/MobileBottomNav";
 
 export interface SidebarSubItem {
   id: string;
@@ -73,6 +74,12 @@ interface AppSidebarLayoutProps {
   skeletonVariant?: ViewSkeletonVariant;
   /** Optional non-transitioning slot above main view (toasts / sync banner) */
   topSlot?: React.ReactNode;
+  /** Mobile bottom navigation items (< lg). */
+  mobileNavItems?: MobileBottomNavItem[];
+  /** Accent color for mobile bottom navigation. */
+  mobileNavAccent?: MobileBottomNavAccent;
+  /** Hide mobile bottom navigation (e.g. exam mode/print context). */
+  mobileNavHidden?: boolean;
   children: React.ReactNode;
 }
 
@@ -330,6 +337,9 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
   isContentLoading = false,
   skeletonVariant = "dashboard",
   topSlot,
+  mobileNavItems,
+  mobileNavAccent = user.role === 'guru' ? 'emerald' : 'indigo',
+  mobileNavHidden = false,
   children,
 }: AppSidebarLayoutProps) {
   const sidebarId = useId();
@@ -814,7 +824,11 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
 
         <main
           ref={mainScrollRef}
-          className="flex-1 min-w-0 w-full overflow-y-auto overflow-x-hidden scroll-smooth bg-slate-50 p-4 sm:p-6 lg:p-8 print:p-0 print:bg-white print:overflow-visible"
+          className={`flex-1 min-w-0 w-full overflow-y-auto overflow-x-hidden scroll-smooth bg-slate-50 p-4 sm:p-6 lg:p-8 print:p-0 print:bg-white print:overflow-visible ${
+            mobileNavItems && mobileNavItems.length > 0 && !mobileNavHidden
+              ? 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-6 lg:pb-8'
+              : ''
+          }`}
         >
           <div className="max-w-7xl w-full min-w-0 mx-auto space-y-6 print:max-w-none print:space-y-4">
             {topSlot}
@@ -839,6 +853,15 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
             )}
           </div>
         </main>
+
+        {mobileNavItems && mobileNavItems.length > 0 ? (
+          <MobileBottomNav
+            items={mobileNavItems}
+            accent={mobileNavAccent}
+            scrollContainerRef={mainScrollRef}
+            hidden={mobileNavHidden}
+          />
+        ) : null}
       </div>
     </div>
   );

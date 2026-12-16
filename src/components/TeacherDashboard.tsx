@@ -827,6 +827,41 @@ export const TeacherDashboard = memo(function TeacherDashboard({
     [setActiveTab],
   );
 
+  const mobileNavItems = useMemo(() => [
+    {
+      id: 'overview',
+      label: 'Ringkasan',
+      icon: BarChart3,
+      active: activeTab === 'overview',
+      onClick: () => setActiveTab('overview'),
+    },
+    {
+      id: 'exams',
+      label: 'Paket Ujian',
+      icon: BookOpen,
+      active: activeTab === 'exams',
+      onClick: () => {
+        setEditingExamId(null);
+        setQuestionBankPage('list');
+        setActiveTab('exams');
+      },
+    },
+    {
+      id: 'score_recap',
+      label: 'Nilai',
+      icon: FileSpreadsheet,
+      active: activeTab === 'score_recap' || activeTab === 'question_analysis',
+      onClick: () => setActiveTab('score_recap'),
+    },
+    {
+      id: 'profile',
+      label: 'Profil',
+      icon: UserCog,
+      active: activeTab === 'profile',
+      onClick: () => setActiveTab('profile'),
+    },
+  ], [activeTab, setActiveTab]);
+
   return (
     <AppSidebarLayout
       user={currentUser}
@@ -844,6 +879,8 @@ export const TeacherDashboard = memo(function TeacherDashboard({
       isPageLoading={isLoadingData}
       isContentLoading={isLoadingData}
       skeletonVariant={teacherSkeletonVariant}
+      mobileNavItems={mobileNavItems}
+      mobileNavAccent="emerald"
       topSlot={
         <AnimatePresence>
           {toastMessage && (

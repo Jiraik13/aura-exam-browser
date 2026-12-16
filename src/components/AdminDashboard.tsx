@@ -1131,6 +1131,42 @@ export const AdminDashboard = memo(function AdminDashboard({
   const adminPageKey =
     activeTab === 'score_recap' || activeTab === 'question_analysis' ? 'analytics' : activeTab;
 
+  const mobileNavItems = useMemo(() => [
+    {
+      id: 'overview',
+      label: 'Ringkasan',
+      icon: Activity,
+      active: activeTab === 'overview',
+      onClick: () => setActiveTab('overview'),
+    },
+    {
+      id: 'student_monitor',
+      label: 'Monitoring',
+      icon: Monitor,
+      active: activeTab === 'student_monitor',
+      onClick: () => setActiveTab('student_monitor'),
+    },
+    {
+      id: 'users',
+      label: 'Pengguna',
+      icon: Users,
+      active: activeTab === 'users' || activeTab === 'user_edit',
+      onClick: () => setActiveTab('users'),
+    },
+    {
+      id: 'security',
+      label: 'Pengaturan',
+      icon: Settings,
+      active:
+        activeTab === 'security' ||
+        activeTab === 'session_reset' ||
+        activeTab === 'database' ||
+        activeTab === 'audit' ||
+        activeTab === 'traffic',
+      onClick: () => setActiveTab('security'),
+    },
+  ], [activeTab, setActiveTab]);
+
   return (
     <AppSidebarLayout
       user={currentUser}
@@ -1148,6 +1184,8 @@ export const AdminDashboard = memo(function AdminDashboard({
       isPageLoading={isLoadingData || isRefreshing}
       isContentLoading={isLoadingData}
       skeletonVariant={ADMIN_TAB_SKELETON_MAP[activeTab]}
+      mobileNavItems={mobileNavItems}
+      mobileNavAccent="indigo"
       topSlot={
         <>
           <AnimatePresence>

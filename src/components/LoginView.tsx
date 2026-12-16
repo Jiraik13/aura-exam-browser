@@ -1,5 +1,5 @@
-import React, { memo, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import React, { memo, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   AlertCircle,
   ArrowRight,
@@ -17,13 +17,13 @@ import {
   ShieldCheck,
   UserCog,
   X,
-} from 'lucide-react';
-import loginHeroImg from '../assets/images/login_learning_hero_1796982996081.jpg';
-import schoolBgWebp from '../assets/school-bg.webp';
-import { DatabaseStatus } from '../store/useExamStore';
-import { GlobalSecurityConfig, UserAccount, UserRole } from '../types';
-import { KemenagLogo } from './KemenagLogo';
-import { AnimatedModal } from './ui/AnimatedModal';
+} from "lucide-react";
+import loginHeroImg from "../assets/images/Ujian Online.png";
+import schoolBgWebp from "../assets/school-bg.webp";
+import { DatabaseStatus } from "../store/useExamStore";
+import { GlobalSecurityConfig, UserAccount, UserRole } from "../types";
+import { KemenagLogo } from "./KemenagLogo";
+import { AnimatedModal } from "./ui/AnimatedModal";
 
 interface LoginViewProps {
   users: UserAccount[];
@@ -34,7 +34,9 @@ interface LoginViewProps {
     email: string,
     password: string,
   ) => Promise<{ ok: true; user: UserAccount } | { ok: false; error: string }>;
-  onLoginAsUser: (userId: string) => { ok: true } | { ok: false; error: string };
+  onLoginAsUser: (
+    userId: string,
+  ) => { ok: true } | { ok: false; error: string };
 }
 
 interface FieldErrors {
@@ -42,9 +44,9 @@ interface FieldErrors {
   password?: string;
 }
 
-const REMEMBER_LOGIN_STORAGE_KEY = 'aura_remembered_login_v1';
+const REMEMBER_LOGIN_STORAGE_KEY = "aura_remembered_login_v1";
 const GENERIC_AUTH_ERROR =
-  'Email atau kata sandi salah. Silakan periksa kembali dan coba lagi.';
+  "Email atau kata sandi salah. Silakan periksa kembali dan coba lagi.";
 
 const DEMO_ROLES: {
   role: UserRole;
@@ -54,24 +56,25 @@ const DEMO_ROLES: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   {
-    role: 'admin',
-    shortTitle: 'Admin',
-    subtitle: 'Kelola user & sistem',
-    accent: 'border-slate-300 bg-slate-900 text-white hover:bg-slate-800',
+    role: "admin",
+    shortTitle: "Admin",
+    subtitle: "Kelola user & sistem",
+    accent: "border-slate-300 bg-slate-900 text-white hover:bg-slate-800",
     icon: UserCog,
   },
   {
-    role: 'guru',
-    shortTitle: 'Guru',
-    subtitle: 'Bank soal & nilai',
-    accent: 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100',
+    role: "guru",
+    shortTitle: "Guru",
+    subtitle: "Bank soal & nilai",
+    accent:
+      "border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100",
     icon: BookOpen,
   },
   {
-    role: 'siswa',
-    shortTitle: 'Siswa',
-    subtitle: 'Ruang ujian CBT',
-    accent: 'border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100',
+    role: "siswa",
+    shortTitle: "Siswa",
+    subtitle: "Ruang ujian CBT",
+    accent: "border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100",
     icon: GraduationCap,
   },
 ];
@@ -84,9 +87,9 @@ export const LoginView = memo(function LoginView({
   onLoginWithCredentials,
   onLoginAsUser,
 }: LoginViewProps) {
-  const isMysqlMode = dbStatus?.mode === 'mysql';
-  const isCheckingDb = dbStatus?.mode === 'checking';
-  const isLocalDemoMode = dbStatus?.mode === 'local' || !dbStatus;
+  const isMysqlMode = dbStatus?.mode === "mysql";
+  const isCheckingDb = dbStatus?.mode === "checking";
+  const isLocalDemoMode = dbStatus?.mode === "local" || !dbStatus;
 
   const [identifier, setIdentifier] = useState(() => {
     try {
@@ -95,9 +98,11 @@ export const LoginView = memo(function LoginView({
     } catch {
       // ignore storage failure
     }
-    return isLocalDemoMode ? 'siswa@auraexam.sch.id' : '';
+    return isLocalDemoMode ? "siswa@auraexam.sch.id" : "";
   });
-  const [password, setPassword] = useState(() => (isLocalDemoMode ? 'password123' : ''));
+  const [password, setPassword] = useState(() =>
+    isLocalDemoMode ? "password123" : "",
+  );
   const [rememberMe, setRememberMe] = useState(() => {
     try {
       return Boolean(window.localStorage.getItem(REMEMBER_LOGIN_STORAGE_KEY));
@@ -119,12 +124,19 @@ export const LoginView = memo(function LoginView({
 
   useEffect(() => {
     if (authError && errorBannerRef.current) {
-      errorBannerRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      errorBannerRef.current.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
     }
   }, [authError]);
 
   useEffect(() => {
-    if (isLocalDemoMode && !hasInitializedDemoDefaultsRef.current && !hasTouchedFieldsRef.current) {
+    if (
+      isLocalDemoMode &&
+      !hasInitializedDemoDefaultsRef.current &&
+      !hasTouchedFieldsRef.current
+    ) {
       hasInitializedDemoDefaultsRef.current = true;
       setIdentifier((prev) => {
         if (prev) return prev;
@@ -134,20 +146,23 @@ export const LoginView = memo(function LoginView({
         } catch {
           // ignore
         }
-        return 'siswa@auraexam.sch.id';
+        return "siswa@auraexam.sch.id";
       });
-      setPassword((prev) => (prev ? prev : 'password123'));
+      setPassword((prev) => (prev ? prev : "password123"));
     } else if (isMysqlMode) {
       setIdentifier((prev) => {
         try {
-          if (window.localStorage.getItem(REMEMBER_LOGIN_STORAGE_KEY)) return prev;
+          if (window.localStorage.getItem(REMEMBER_LOGIN_STORAGE_KEY))
+            return prev;
         } catch {
           // ignore
         }
-        return prev === 'siswa@auraexam.sch.id' && !hasTouchedFieldsRef.current ? '' : prev;
+        return prev === "siswa@auraexam.sch.id" && !hasTouchedFieldsRef.current
+          ? ""
+          : prev;
       });
       setPassword((prev) =>
-        prev === 'password123' && !hasTouchedFieldsRef.current ? '' : prev,
+        prev === "password123" && !hasTouchedFieldsRef.current ? "" : prev,
       );
     }
   }, [isLocalDemoMode, isMysqlMode]);
@@ -157,17 +172,17 @@ export const LoginView = memo(function LoginView({
     const nextFieldErrors: FieldErrors = {};
 
     if (!trimmedIdentifier) {
-      nextFieldErrors.identifier = 'Email atau username wajib diisi.';
+      nextFieldErrors.identifier = "Email atau username wajib diisi.";
     } else if (
-      trimmedIdentifier.includes('@') &&
+      trimmedIdentifier.includes("@") &&
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedIdentifier)
     ) {
       nextFieldErrors.identifier =
-        'Format email belum valid. Contoh: nama@auraexam.sch.id.';
+        "Format email belum valid. Contoh: nama@auraexam.sch.id.";
     }
 
     if (!rawPassword) {
-      nextFieldErrors.password = 'Kata sandi wajib diisi.';
+      nextFieldErrors.password = "Kata sandi wajib diisi.";
     }
 
     if (nextFieldErrors.identifier || nextFieldErrors.password) {
@@ -187,12 +202,15 @@ export const LoginView = memo(function LoginView({
 
     try {
       const res = await onLoginWithCredentials(trimmedIdentifier, rawPassword);
-      if ('error' in res) {
+      if ("error" in res) {
         setAuthError(res.error || GENERIC_AUTH_ERROR);
       } else {
         try {
           if (rememberMe) {
-            window.localStorage.setItem(REMEMBER_LOGIN_STORAGE_KEY, trimmedIdentifier);
+            window.localStorage.setItem(
+              REMEMBER_LOGIN_STORAGE_KEY,
+              trimmedIdentifier,
+            );
           } else {
             window.localStorage.removeItem(REMEMBER_LOGIN_STORAGE_KEY);
           }
@@ -217,20 +235,25 @@ export const LoginView = memo(function LoginView({
     setAuthError(null);
     const demoUser = users.find((u) => u.role === role && u.active);
     if (!demoUser) {
-      setAuthError('Akun demo untuk peran ini tidak tersedia saat ini.');
+      setAuthError("Akun demo untuk peran ini tidak tersedia saat ini.");
       return;
     }
     const res = onLoginAsUser(demoUser.id);
-    if ('error' in res) {
+    if ("error" in res) {
       setAuthError(res.error);
     }
   };
 
-  const handleSimulateAuthScenario = async (scenario: 'unknown_email' | 'wrong_password') => {
+  const handleSimulateAuthScenario = async (
+    scenario: "unknown_email" | "wrong_password",
+  ) => {
     if (isSubmitting) return;
     const simIdentifier =
-      scenario === 'unknown_email' ? 'tidak.terdaftar@auraexam.sch.id' : 'siswa@auraexam.sch.id';
-    const simPassword = scenario === 'unknown_email' ? 'password123' : 'sandi-keliru-999';
+      scenario === "unknown_email"
+        ? "tidak.terdaftar@auraexam.sch.id"
+        : "siswa@auraexam.sch.id";
+    const simPassword =
+      scenario === "unknown_email" ? "password123" : "sandi-keliru-999";
 
     setIdentifier(simIdentifier);
     setPassword(simPassword);
@@ -295,7 +318,8 @@ export const LoginView = memo(function LoginView({
                   Ujian Digital Aman, Terstruktur, dan Nyaman
                 </h2>
                 <p className="text-sm text-slate-200/95 leading-relaxed">
-                  Akses terpusat untuk pengerjaan ujian siswa, penyusunan bank soal guru, dan pemantauan integritas secara langsung.
+                  Akses terpusat untuk pengerjaan ujian siswa, penyusunan bank
+                  soal guru, dan pemantauan integritas secara langsung.
                 </p>
               </div>
 
@@ -317,7 +341,7 @@ export const LoginView = memo(function LoginView({
                   <p className="text-slate-300 leading-snug tabular-nums">
                     {activeExamsCount > 0
                       ? `${activeExamsCount} paket ujian aktif siap diakses.`
-                      : 'Evaluasi nilai & analisis butir soal.'}
+                      : "Evaluasi nilai & analisis butir soal."}
                   </p>
                 </div>
                 <div className="space-y-1 min-w-0">
@@ -349,7 +373,10 @@ export const LoginView = memo(function LoginView({
             {/* Form Identity & Title */}
             <div className="mb-5 flex items-start gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-5 h-5 text-emerald-700" aria-hidden="true" />
+                <ShieldCheck
+                  className="w-5 h-5 text-emerald-700"
+                  aria-hidden="true"
+                />
               </div>
               <div className="min-w-0 flex-1">
                 <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
@@ -365,9 +392,12 @@ export const LoginView = memo(function LoginView({
               <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5">
                 <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-xs font-bold text-amber-900">Mode Pemeliharaan Aktif</p>
+                  <p className="text-xs font-bold text-amber-900">
+                    Mode Pemeliharaan Aktif
+                  </p>
                   <p className="text-[11px] text-amber-800 mt-0.5">
-                    Saat ini hanya akun Administrator yang dapat mengakses portal.
+                    Saat ini hanya akun Administrator yang dapat mengakses
+                    portal.
                   </p>
                 </div>
               </div>
@@ -387,7 +417,10 @@ export const LoginView = memo(function LoginView({
                   transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                   className="mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-rose-800 text-xs font-medium leading-relaxed"
                 >
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                  <AlertCircle
+                    className="w-4 h-4 text-rose-600 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
                   <span>{authError}</span>
                 </motion.div>
               )}
@@ -406,7 +439,9 @@ export const LoginView = memo(function LoginView({
                   <Mail
                     aria-hidden="true"
                     className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors ${
-                      fieldErrors.identifier ? 'text-rose-500' : 'text-slate-400'
+                      fieldErrors.identifier
+                        ? "text-rose-500"
+                        : "text-slate-400"
                     }`}
                   />
                   <input
@@ -421,19 +456,24 @@ export const LoginView = memo(function LoginView({
                       hasTouchedFieldsRef.current = true;
                       setIdentifier(e.target.value);
                       if (fieldErrors.identifier) {
-                        setFieldErrors((prev) => ({ ...prev, identifier: undefined }));
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          identifier: undefined,
+                        }));
                       }
                       if (authError) setAuthError(null);
                     }}
                     placeholder="nama@auraexam.sch.id atau username"
                     aria-invalid={Boolean(fieldErrors.identifier)}
                     aria-describedby={
-                      fieldErrors.identifier ? 'login-identifier-error' : undefined
+                      fieldErrors.identifier
+                        ? "login-identifier-error"
+                        : undefined
                     }
                     className={`w-full min-h-[44px] scroll-my-16 pl-10 pr-3.5 py-2.5 rounded-xl border bg-white text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all ${
                       fieldErrors.identifier
-                        ? 'border-rose-400 focus:border-rose-600 focus:ring-4 focus:ring-rose-100'
-                        : 'border-slate-200 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100/70'
+                        ? "border-rose-400 focus:border-rose-600 focus:ring-4 focus:ring-rose-100"
+                        : "border-slate-200 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100/70"
                     }`}
                   />
                 </div>
@@ -459,41 +499,54 @@ export const LoginView = memo(function LoginView({
                   <Lock
                     aria-hidden="true"
                     className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors ${
-                      fieldErrors.password ? 'text-rose-500' : 'text-slate-400'
+                      fieldErrors.password ? "text-rose-500" : "text-slate-400"
                     }`}
                   />
                   <input
                     ref={passwordInputRef}
                     id="login-password"
                     name="password"
-                    type={showPassword ? 'text' : 'password'}
+                    type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => {
                       hasTouchedFieldsRef.current = true;
                       setPassword(e.target.value);
                       if (fieldErrors.password) {
-                        setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          password: undefined,
+                        }));
                       }
                       if (authError) setAuthError(null);
                     }}
                     placeholder="Masukkan kata sandi"
                     aria-invalid={Boolean(fieldErrors.password)}
-                    aria-describedby={fieldErrors.password ? 'login-password-error' : undefined}
+                    aria-describedby={
+                      fieldErrors.password ? "login-password-error" : undefined
+                    }
                     className={`w-full min-h-[44px] scroll-my-16 pl-10 pr-12 py-2.5 rounded-xl border bg-white text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all ${
                       fieldErrors.password
-                        ? 'border-rose-400 focus:border-rose-600 focus:ring-4 focus:ring-rose-100'
-                        : 'border-slate-200 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100/70'
+                        ? "border-rose-400 focus:border-rose-600 focus:ring-4 focus:ring-rose-100"
+                        : "border-slate-200 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100/70"
                     }`}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     className="absolute right-0.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 transition-colors"
-                    aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                    aria-label={
+                      showPassword
+                        ? "Sembunyikan kata sandi"
+                        : "Lihat kata sandi"
+                    }
                     aria-pressed={showPassword}
                   >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
                   </button>
                 </div>
                 {fieldErrors.password && (
@@ -517,7 +570,9 @@ export const LoginView = memo(function LoginView({
                       setRememberMe(next);
                       if (!next) {
                         try {
-                          window.localStorage.removeItem(REMEMBER_LOGIN_STORAGE_KEY);
+                          window.localStorage.removeItem(
+                            REMEMBER_LOGIN_STORAGE_KEY,
+                          );
                         } catch {
                           // ignore
                         }
@@ -533,7 +588,10 @@ export const LoginView = memo(function LoginView({
                   onClick={() => setIsHelpModalOpen(true)}
                   className="min-h-[44px] px-1 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded-lg"
                 >
-                  <HelpCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <HelpCircle
+                    className="w-3.5 h-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
                   <span>Lupa kata sandi?</span>
                 </button>
               </div>
@@ -547,13 +605,19 @@ export const LoginView = memo(function LoginView({
               >
                 {isSubmitting ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                    <Loader2
+                      className="w-4 h-4 animate-spin shrink-0"
+                      aria-hidden="true"
+                    />
                     <span>Memverifikasi...</span>
                   </>
                 ) : (
                   <>
                     <span>Masuk</span>
-                    <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <ArrowRight
+                      className="w-4 h-4 shrink-0"
+                      aria-hidden="true"
+                    />
                   </>
                 )}
               </button>
@@ -574,7 +638,9 @@ export const LoginView = memo(function LoginView({
                 <div className="grid grid-cols-3 gap-2 min-w-0">
                   {DEMO_ROLES.map((item) => {
                     const Icon = item.icon;
-                    const sampleUser = users.find((u) => u.role === item.role && u.active);
+                    const sampleUser = users.find(
+                      (u) => u.role === item.role && u.active,
+                    );
                     return (
                       <button
                         key={item.role}
@@ -584,10 +650,18 @@ export const LoginView = memo(function LoginView({
                         className={`min-w-0 overflow-hidden min-h-[44px] p-2.5 rounded-xl border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 ${item.accent}`}
                       >
                         <div className="flex items-center justify-between gap-1 mb-0.5 min-w-0">
-                          <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <ArrowRight className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+                          <Icon
+                            className="w-3.5 h-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <ArrowRight
+                            className="w-3 h-3 opacity-60 shrink-0"
+                            aria-hidden="true"
+                          />
                         </div>
-                        <p className="font-bold text-xs truncate">{item.shortTitle}</p>
+                        <p className="font-bold text-xs truncate">
+                          {item.shortTitle}
+                        </p>
                         <p className="text-[10px] opacity-80 truncate">
                           {sampleUser ? sampleUser.username : item.subtitle}
                         </p>
@@ -598,12 +672,16 @@ export const LoginView = memo(function LoginView({
 
                 {/* Built-in Security Validation Simulation Triggers */}
                 <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 min-w-0">
-                  <span className="text-[11px] text-slate-500">Simulasi uji error:</span>
+                  <span className="text-[11px] text-slate-500">
+                    Simulasi uji error:
+                  </span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       disabled={isSubmitting}
-                      onClick={() => void handleSimulateAuthScenario('unknown_email')}
+                      onClick={() =>
+                        void handleSimulateAuthScenario("unknown_email")
+                      }
                       className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50"
                     >
                       Email Tidak Terdaftar
@@ -611,7 +689,9 @@ export const LoginView = memo(function LoginView({
                     <button
                       type="button"
                       disabled={isSubmitting}
-                      onClick={() => void handleSimulateAuthScenario('wrong_password')}
+                      onClick={() =>
+                        void handleSimulateAuthScenario("wrong_password")
+                      }
                       className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50"
                     >
                       Sandi Salah
@@ -658,23 +738,38 @@ export const LoginView = memo(function LoginView({
 
           <div className="p-5 space-y-3.5 text-xs text-slate-600 leading-relaxed">
             <p>
-              Demi keamanan akun ujian sekolah, pemulihan atau pengaturan ulang kata sandi dikelola terpusat oleh{' '}
-              <strong className="text-slate-900">Administrator / Proktor Sekolah</strong>.
+              Demi keamanan akun ujian sekolah, pemulihan atau pengaturan ulang
+              kata sandi dikelola terpusat oleh{" "}
+              <strong className="text-slate-900">
+                Administrator / Proktor Sekolah
+              </strong>
+              .
             </p>
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
-              <p className="font-bold text-slate-800">Langkah Pemulihan Cepat:</p>
+              <p className="font-bold text-slate-800">
+                Langkah Pemulihan Cepat:
+              </p>
               <ol className="list-decimal list-inside space-y-1 text-slate-600">
-                <li>Siapkan identitas resmi Anda (NISN untuk Siswa atau NIP untuk Guru).</li>
-                <li>Hubungi Proktor / Panitia Ujian di ruang server atau grup kelas resmi.</li>
-                <li>Minta verifikasi akun dan reset kata sandi sementara sebelum sesi ujian dimulai.</li>
+                <li>
+                  Siapkan identitas resmi Anda (NISN untuk Siswa atau NIP untuk
+                  Guru).
+                </li>
+                <li>
+                  Hubungi Proktor / Panitia Ujian di ruang server atau grup
+                  kelas resmi.
+                </li>
+                <li>
+                  Minta verifikasi akun dan reset kata sandi sementara sebelum
+                  sesi ujian dimulai.
+                </li>
               </ol>
             </div>
             {isLocalDemoMode && (
               <p className="text-[11px] text-slate-500">
-                Untuk pengujian mode demo, gunakan kata sandi standar{' '}
+                Untuk pengujian mode demo, gunakan kata sandi standar{" "}
                 <code className="font-mono font-bold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded">
                   password123
-                </code>{' '}
+                </code>{" "}
                 atau pilih akses cepat peran di halaman login.
               </p>
             )}

@@ -1,0 +1,6 @@
+{
+  "name": "Aura Exam Browser",
+  "description": "A secure and professional examination interface with fullscreen enforcement, focus tracking, and real-time monitoring features designed for integrity-first assessments.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": []
+}

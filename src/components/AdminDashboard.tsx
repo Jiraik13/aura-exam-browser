@@ -1,5 +1,14 @@
-import React, { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import React, {
+  Suspense,
+  lazy,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Activity,
   BarChart3,
@@ -15,8 +24,8 @@ import {
   UserCog,
   Users,
   X,
-} from 'lucide-react';
-import { DatabaseStatus } from '../store/useExamStore';
+} from "lucide-react";
+import { DatabaseStatus } from "../store/useExamStore";
 import {
   AdminManagedUserDetail,
   AdminPasswordResetResult,
@@ -35,42 +44,43 @@ import {
   UserAccount,
   UserLoginSession,
   UserRole,
-} from '../types';
-import type { BackupArchive } from '../utils/backupData';
-import { getExamQuestionCount } from '../utils/questionMeta';
-import { getUrlSearchParam, syncUrlViewParams } from '../utils/urlViewSync';
-import {
-  HeaderNotificationItem,
-  QuickSearchItem,
-} from './AppHeader';
-import { AppSidebarLayout, SidebarGroup } from './AppSidebarLayout';
+} from "../types";
+import type { BackupArchive } from "../utils/backupData";
+import { getExamQuestionCount } from "../utils/questionMeta";
+import { getUrlSearchParam, syncUrlViewParams } from "../utils/urlViewSync";
+import { HeaderNotificationItem, QuickSearchItem } from "./AppHeader";
+import { AppSidebarLayout, SidebarGroup } from "./AppSidebarLayout";
 import {
   AdminStatsSummary,
   AdminTab,
   StudentActivityItem,
   StudentMonitorFilter,
   StudentMonitorStats,
-} from './admin/adminTypes';
-import { AnimatedModal } from './ui/AnimatedModal';
-import { SyncStatusBanner } from './ui/LoadingIndicator';
-import { ViewSkeleton, ViewSkeletonVariant } from './ui/ViewSkeleton';
+} from "./admin/adminTypes";
+import { AnimatedModal } from "./ui/AnimatedModal";
+import { SyncStatusBanner } from "./ui/LoadingIndicator";
+import { ViewSkeleton, ViewSkeletonVariant } from "./ui/ViewSkeleton";
 
-const loadAdminOverviewPanel = () => import('./admin/AdminOverviewPanel');
-const loadAdminStudentMonitorPanel = () => import('./admin/AdminStudentMonitorPanel');
-const loadAdminSessionResetPanel = () => import('./admin/AdminSessionResetPanel');
-const loadAdminTrafficPanel = () => import('./admin/AdminTrafficPanel');
-const loadAdminUsersPanel = () => import('./admin/AdminUsersPanel');
+const loadAdminOverviewPanel = () => import("./admin/AdminOverviewPanel");
+const loadAdminStudentMonitorPanel = () =>
+  import("./admin/AdminStudentMonitorPanel");
+const loadAdminSessionResetPanel = () =>
+  import("./admin/AdminSessionResetPanel");
+const loadAdminTrafficPanel = () => import("./admin/AdminTrafficPanel");
+const loadAdminUsersPanel = () => import("./admin/AdminUsersPanel");
 const loadAdminUserEditPage = () =>
-  import('./admin/AdminUserEditPage').then((m) => ({ default: m.AdminUserEditPage }));
-const loadAdminSecurityPanel = () => import('./admin/AdminSecurityPanel');
-const loadAdminAuditPanel = () => import('./admin/AdminAuditPanel');
-const loadAdminDatabasePanel = () => import('./admin/AdminDatabasePanel');
+  import("./admin/AdminUserEditPage").then((m) => ({
+    default: m.AdminUserEditPage,
+  }));
+const loadAdminSecurityPanel = () => import("./admin/AdminSecurityPanel");
+const loadAdminAuditPanel = () => import("./admin/AdminAuditPanel");
+const loadAdminDatabasePanel = () => import("./admin/AdminDatabasePanel");
 const loadTeacherAnalyticsPanel = () =>
-  import('./teacher/TeacherAnalyticsPanel').then((m) => ({
+  import("./teacher/TeacherAnalyticsPanel").then((m) => ({
     default: m.TeacherAnalyticsPanel,
   }));
 const loadProfilePage = () =>
-  import('./ProfilePage').then((m) => ({ default: m.ProfilePage }));
+  import("./ProfilePage").then((m) => ({ default: m.ProfilePage }));
 
 const AdminOverviewPanel = lazy(loadAdminOverviewPanel);
 const AdminStudentMonitorPanel = lazy(loadAdminStudentMonitorPanel);
@@ -97,17 +107,28 @@ interface AdminDashboardProps {
   isLoadingData?: boolean;
   onSyncMysql: () => Promise<void>;
   onLogout: () => void;
-  onCreateUser: (payload: Omit<UserAccount, 'id' | 'createdAt' | 'active'>) => void;
-  onCreateUsersBatch: (payloads: Array<Omit<UserAccount, 'id' | 'createdAt' | 'active'>>) => number;
+  onCreateUser: (
+    payload: Omit<UserAccount, "id" | "createdAt" | "active">,
+  ) => void;
+  onCreateUsersBatch: (
+    payloads: Array<Omit<UserAccount, "id" | "createdAt" | "active">>,
+  ) => number;
   onUpdateTeacherAssignedClasses: (
     userId: string,
     assignedClasses: string[],
-  ) => Promise<{ ok: true; assignedClasses: string[] } | { ok: false; error: string }>;
+  ) => Promise<
+    { ok: true; assignedClasses: string[] } | { ok: false; error: string }
+  >;
   onToggleUserActive: (userId: string) => void;
-  onDeleteUser: (userId: string) => Promise<{ ok: true } | { ok: false; error: string }> | void;
+  onDeleteUser: (
+    userId: string,
+  ) => Promise<{ ok: true } | { ok: false; error: string }> | void;
   onUpdateExam: (examId: string, patch: Partial<Exam>) => void;
   onUpdateExamStatus: (examId: string, status: ExamStatus) => void;
-  onAddQuestion: (examId: string, question: Omit<Question, 'id'>) => Promise<void>;
+  onAddQuestion: (
+    examId: string,
+    question: Omit<Question, "id">,
+  ) => Promise<void>;
   onUpdateQuestion: (examId: string, question: Question) => Promise<void>;
   onToggleQuestionStatus: (
     examId: string,
@@ -117,7 +138,7 @@ interface AdminDashboardProps {
   onDeleteQuestion: (examId: string, questionId: string) => Promise<void>;
   onAddQuestionsBatch: (
     examId: string,
-    questions: Omit<Question, 'id'>[],
+    questions: Omit<Question, "id">[],
     sourceLabel?: string,
   ) => Promise<void>;
   onCopyQuestionsFromExam: (
@@ -132,8 +153,8 @@ interface AdminDashboardProps {
       page: number;
       pageSize: number;
       search?: string;
-      type?: 'all' | QuestionType;
-      status?: 'all' | 'active' | 'inactive';
+      type?: "all" | QuestionType;
+      status?: "all" | "active" | "inactive";
       force?: boolean;
     },
   ) => Promise<PaginatedQuestionsResult>;
@@ -142,7 +163,10 @@ interface AdminDashboardProps {
     questionId: string,
     force?: boolean,
   ) => Promise<QuestionDetailResult | null>;
-  onEnsureExamQuestions: (examId: string, force?: boolean) => Promise<Question[]>;
+  onEnsureExamQuestions: (
+    examId: string,
+    force?: boolean,
+  ) => Promise<Question[]>;
   onUploadQuestionMedia: (params: {
     examId: string;
     slot: string;
@@ -153,15 +177,23 @@ interface AdminDashboardProps {
   onUpdateGlobalConfig: (patch: Partial<GlobalSecurityConfig>) => void;
   onUnlockAttempt: (attemptId: string) => void;
   onResetDemoData: () => void;
-  onDownloadBackupJson: () => Promise<{ ok: boolean; filename?: string; error?: string }>;
-  onDownloadBackupSql: () => Promise<{ ok: boolean; filename?: string; error?: string }>;
+  onDownloadBackupJson: () => Promise<{
+    ok: boolean;
+    filename?: string;
+    error?: string;
+  }>;
+  onDownloadBackupSql: () => Promise<{
+    ok: boolean;
+    filename?: string;
+    error?: string;
+  }>;
   onRestoreBackup: (
     archive: BackupArchive,
-    mode: 'merge' | 'replace',
+    mode: "merge" | "replace",
   ) => Promise<{ ok: boolean; message?: string; error?: string }>;
   onFetchTrafficTelemetry: (force?: boolean) => Promise<{
     ok: boolean;
-    mode: 'mysql' | 'local';
+    mode: "mysql" | "local";
     telemetry?: ServerTrafficTelemetry;
     error?: string;
   }>;
@@ -181,11 +213,15 @@ interface AdminDashboardProps {
   }) => Promise<{ ok: true; message: string } | { ok: false; error: string }>;
   onFetchAdminUsers: (params?: {
     search?: string;
-    role?: 'all' | UserRole;
-  }) => Promise<{ ok: true; users: AdminManagedUserDetail[] } | { ok: false; error: string }>;
+    role?: "all" | UserRole;
+  }) => Promise<
+    { ok: true; users: AdminManagedUserDetail[] } | { ok: false; error: string }
+  >;
   onFetchAdminUserDetail: (
     userId: string,
-  ) => Promise<{ ok: true; user: AdminManagedUserDetail } | { ok: false; error: string }>;
+  ) => Promise<
+    { ok: true; user: AdminManagedUserDetail } | { ok: false; error: string }
+  >;
   onAdminUpdateUser: (
     userId: string,
     payload: AdminUserUpdatePayload,
@@ -201,52 +237,52 @@ interface AdminDashboardProps {
     userId: string,
   ) => Promise<{ ok: true; message: string } | { ok: false; error: string }>;
   canSwitchRole?: boolean;
-  onSwitchRole?: (role: 'admin' | 'guru') => void;
+  onSwitchRole?: (role: "admin" | "guru") => void;
 }
 
 const ACTIVE_TAB_LABEL_MAP: Record<AdminTab, string> = {
-  overview: 'Ringkasan Sistem',
-  student_monitor: 'Siswa Login & Ujian',
-  session_reset: 'Reset Sesi & Peringatan',
-  score_recap: 'Rekap Nilai Ujian',
-  question_analysis: 'Analisis Soal',
-  traffic: 'Trafik & Kontrol Beban',
-  users: 'Manajemen Pengguna',
-  user_edit: 'Edit & Reset Akun',
-  security: 'Ujian & Kebijakan Global',
-  audit: 'Log Audit Keamanan',
-  database: 'Database & Backup',
-  profile: 'Profil Saya',
+  overview: "Ringkasan Sistem",
+  student_monitor: "Siswa Login & Ujian",
+  session_reset: "Reset Sesi & Peringatan",
+  score_recap: "Rekap Nilai Ujian",
+  question_analysis: "Analisis Soal",
+  traffic: "Trafik & Kontrol Beban",
+  users: "Manajemen Pengguna",
+  user_edit: "Edit & Reset Akun",
+  security: "Ujian & Kebijakan Global",
+  audit: "Log Audit Keamanan",
+  database: "Database & Backup",
+  profile: "Profil Saya",
 };
 
 const ACTIVE_TAB_CATEGORY_MAP: Record<AdminTab, string> = {
-  overview: 'Utama',
-  student_monitor: 'Utama',
-  security: 'Akademik / Bank Soal',
-  session_reset: 'Akademik / Bank Soal',
-  score_recap: 'Monitoring & Nilai',
-  question_analysis: 'Monitoring & Nilai',
-  users: 'Monitoring & Nilai',
-  user_edit: 'Monitoring & Nilai',
-  audit: 'Monitoring & Nilai',
-  database: 'Monitoring & Nilai',
-  traffic: 'Pengaturan',
-  profile: 'Pengaturan',
+  overview: "Utama",
+  student_monitor: "Utama",
+  security: "Akademik / Bank Soal",
+  session_reset: "Akademik / Bank Soal",
+  score_recap: "Monitoring & Nilai",
+  question_analysis: "Monitoring & Nilai",
+  users: "Monitoring & Nilai",
+  user_edit: "Monitoring & Nilai",
+  audit: "Monitoring & Nilai",
+  database: "Monitoring & Nilai",
+  traffic: "Pengaturan",
+  profile: "Pengaturan",
 };
 
 const ADMIN_TAB_SKELETON_MAP: Record<AdminTab, ViewSkeletonVariant> = {
-  overview: 'dashboard',
-  student_monitor: 'table',
-  session_reset: 'table',
-  score_recap: 'table',
-  question_analysis: 'questions',
-  traffic: 'traffic',
-  users: 'table',
-  user_edit: 'user_edit',
-  security: 'cards',
-  audit: 'table',
-  database: 'dashboard',
-  profile: 'form',
+  overview: "dashboard",
+  student_monitor: "table",
+  session_reset: "table",
+  score_recap: "table",
+  question_analysis: "questions",
+  traffic: "traffic",
+  users: "table",
+  user_edit: "user_edit",
+  security: "cards",
+  audit: "table",
+  database: "dashboard",
+  profile: "form",
 };
 
 export const AdminDashboard = memo(function AdminDashboard({
@@ -304,44 +340,46 @@ export const AdminDashboard = memo(function AdminDashboard({
   const adminSubKey = `aura_admin_sub_${currentUser.id}`;
   const VALID_ADMIN_TABS: AdminTab[] = useMemo(
     () => [
-      'overview',
-      'student_monitor',
-      'session_reset',
-      'score_recap',
-      'question_analysis',
-      'traffic',
-      'users',
-      'user_edit',
-      'security',
-      'audit',
-      'database',
-      'profile',
+      "overview",
+      "student_monitor",
+      "session_reset",
+      "score_recap",
+      "question_analysis",
+      "traffic",
+      "users",
+      "user_edit",
+      "security",
+      "audit",
+      "database",
+      "profile",
     ],
     [],
   );
 
   const [activeTab, setActiveTabState] = useState<AdminTab>(() => {
-    const urlTab = getUrlSearchParam('tab') as AdminTab | null;
+    const urlTab = getUrlSearchParam("tab") as AdminTab | null;
     const valid: AdminTab[] = [
-      'overview',
-      'student_monitor',
-      'session_reset',
-      'score_recap',
-      'question_analysis',
-      'traffic',
-      'users',
-      'user_edit',
-      'security',
-      'audit',
-      'database',
-      'profile',
+      "overview",
+      "student_monitor",
+      "session_reset",
+      "score_recap",
+      "question_analysis",
+      "traffic",
+      "users",
+      "user_edit",
+      "security",
+      "audit",
+      "database",
+      "profile",
     ];
     if (urlTab && valid.includes(urlTab)) return urlTab;
     try {
-      const saved = window.sessionStorage.getItem(adminNavKey) as AdminTab | null;
-      return saved && valid.includes(saved) ? saved : 'overview';
+      const saved = window.sessionStorage.getItem(
+        adminNavKey,
+      ) as AdminTab | null;
+      return saved && valid.includes(saved) ? saved : "overview";
     } catch {
-      return 'overview';
+      return "overview";
     }
   });
 
@@ -360,7 +398,10 @@ export const AdminDashboard = memo(function AdminDashboard({
   // Quietly prefetch admin tab chunks while browser is idle to prevent skeleton flicker on tab switches
   useEffect(() => {
     const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      requestIdleCallback?: (
+        cb: () => void,
+        opts?: { timeout: number },
+      ) => number;
       cancelIdleCallback?: (id: number) => void;
     };
     const prefetch = () => {
@@ -376,7 +417,7 @@ export const AdminDashboard = memo(function AdminDashboard({
       void loadTeacherAnalyticsPanel();
       void loadProfilePage();
     };
-    if (typeof win.requestIdleCallback === 'function') {
+    if (typeof win.requestIdleCallback === "function") {
       const idleId = win.requestIdleCallback(prefetch, { timeout: 1800 });
       return () => win.cancelIdleCallback?.(idleId);
     }
@@ -384,20 +425,25 @@ export const AdminDashboard = memo(function AdminDashboard({
     return () => window.clearTimeout(timer);
   }, []);
 
-  const [roleFilter, setRoleFilter] = useState<'all' | UserRole>(() => {
-    const urlRole = getUrlSearchParam('role');
-    if (urlRole === 'all' || urlRole === 'admin' || urlRole === 'guru' || urlRole === 'siswa') {
+  const [roleFilter, setRoleFilter] = useState<"all" | UserRole>(() => {
+    const urlRole = getUrlSearchParam("role");
+    if (
+      urlRole === "all" ||
+      urlRole === "admin" ||
+      urlRole === "guru" ||
+      urlRole === "siswa"
+    ) {
       return urlRole;
     }
     try {
       const raw = window.sessionStorage.getItem(adminSubKey);
       if (raw) {
-        const parsed = JSON.parse(raw) as { roleFilter?: 'all' | UserRole };
+        const parsed = JSON.parse(raw) as { roleFilter?: "all" | UserRole };
         if (
-          parsed.roleFilter === 'all' ||
-          parsed.roleFilter === 'admin' ||
-          parsed.roleFilter === 'guru' ||
-          parsed.roleFilter === 'siswa'
+          parsed.roleFilter === "all" ||
+          parsed.roleFilter === "admin" ||
+          parsed.roleFilter === "guru" ||
+          parsed.roleFilter === "siswa"
         ) {
           return parsed.roleFilter;
         }
@@ -405,50 +451,58 @@ export const AdminDashboard = memo(function AdminDashboard({
     } catch {
       // ignore
     }
-    return 'all';
+    return "all";
   });
 
-  const [userEditTargetId, setUserEditTargetId] = useState<string | null>(() => {
-    const urlUser = getUrlSearchParam('user');
-    if (urlUser) return urlUser;
-    try {
-      const raw = window.sessionStorage.getItem(adminSubKey);
-      if (raw) {
-        const parsed = JSON.parse(raw) as { userEditTargetId?: string | null };
-        if (parsed.userEditTargetId) return parsed.userEditTargetId;
-      }
-    } catch {
-      // ignore
-    }
-    return null;
-  });
-
-  const [monitorFilter, setMonitorFilter] = useState<StudentMonitorFilter>(() => {
-    const urlMonitor = getUrlSearchParam('monitor');
-    if (
-      urlMonitor === 'all' ||
-      urlMonitor === 'logged_in' ||
-      urlMonitor === 'in_exam'
-    ) {
-      return urlMonitor;
-    }
-    try {
-      const raw = window.sessionStorage.getItem(adminSubKey);
-      if (raw) {
-        const parsed = JSON.parse(raw) as { monitorFilter?: StudentMonitorFilter };
-        if (
-          parsed.monitorFilter === 'all' ||
-          parsed.monitorFilter === 'logged_in' ||
-          parsed.monitorFilter === 'in_exam'
-        ) {
-          return parsed.monitorFilter;
+  const [userEditTargetId, setUserEditTargetId] = useState<string | null>(
+    () => {
+      const urlUser = getUrlSearchParam("user");
+      if (urlUser) return urlUser;
+      try {
+        const raw = window.sessionStorage.getItem(adminSubKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            userEditTargetId?: string | null;
+          };
+          if (parsed.userEditTargetId) return parsed.userEditTargetId;
         }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
-    }
-    return 'all';
-  });
+      return null;
+    },
+  );
+
+  const [monitorFilter, setMonitorFilter] = useState<StudentMonitorFilter>(
+    () => {
+      const urlMonitor = getUrlSearchParam("monitor");
+      if (
+        urlMonitor === "all" ||
+        urlMonitor === "logged_in" ||
+        urlMonitor === "in_exam"
+      ) {
+        return urlMonitor;
+      }
+      try {
+        const raw = window.sessionStorage.getItem(adminSubKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            monitorFilter?: StudentMonitorFilter;
+          };
+          if (
+            parsed.monitorFilter === "all" ||
+            parsed.monitorFilter === "logged_in" ||
+            parsed.monitorFilter === "in_exam"
+          ) {
+            return parsed.monitorFilter;
+          }
+        }
+      } catch {
+        // ignore
+      }
+      return "all";
+    },
+  );
 
   useEffect(() => {
     if (!VALID_ADMIN_TABS.includes(activeTab)) return;
@@ -464,12 +518,24 @@ export const AdminDashboard = memo(function AdminDashboard({
     syncUrlViewParams(
       {
         tab: activeTab,
-        role: activeTab === 'users' && roleFilter !== 'all' ? roleFilter : null,
+        role: activeTab === "users" && roleFilter !== "all" ? roleFilter : null,
         monitor:
-          activeTab === 'student_monitor' && monitorFilter !== 'all' ? monitorFilter : null,
-        user: activeTab === 'user_edit' ? userEditTargetId : null,
+          activeTab === "student_monitor" && monitorFilter !== "all"
+            ? monitorFilter
+            : null,
+        user: activeTab === "user_edit" ? userEditTargetId : null,
       },
-      ['tab', 'filter', 'exam', 'qb', 'user', 'monitor', 'role', 'view', 'attempt'],
+      [
+        "tab",
+        "filter",
+        "exam",
+        "qb",
+        "user",
+        "monitor",
+        "role",
+        "view",
+        "attempt",
+      ],
     );
   }, [
     VALID_ADMIN_TABS,
@@ -483,11 +549,14 @@ export const AdminDashboard = memo(function AdminDashboard({
   const [adminToast, setAdminToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [resetConfirmAttempt, setResetConfirmAttempt] = useState<ExamAttempt | null>(null);
+  const [resetConfirmAttempt, setResetConfirmAttempt] =
+    useState<ExamAttempt | null>(null);
 
   // Shared backup progress & history so Overview and Database tabs stay synced
-  const [backupBusy, setBackupBusy] = useState<'json' | 'sql' | 'restore' | null>(null);
-  const backupBusyRef = useRef<'json' | 'sql' | 'restore' | null>(null);
+  const [backupBusy, setBackupBusy] = useState<
+    "json" | "sql" | "restore" | null
+  >(null);
+  const backupBusyRef = useRef<"json" | "sql" | "restore" | null>(null);
   backupBusyRef.current = backupBusy;
   const [lastBackupInfo, setLastBackupInfo] = useState<{
     filename: string;
@@ -508,15 +577,15 @@ export const AdminDashboard = memo(function AdminDashboard({
 
   const handleDownloadJsonBackup = useCallback(async () => {
     if (backupBusyRef.current) return;
-    setBackupBusy('json');
+    setBackupBusy("json");
     try {
       const res = await onDownloadBackupJson();
       if (!res.ok) {
-        showToast(res.error || 'Gagal mengunduh backup JSON.');
+        showToast(res.error || "Gagal mengunduh backup JSON.");
         return;
       }
       setLastBackupInfo({
-        filename: res.filename || 'backup.json',
+        filename: res.filename || "backup.json",
         timestamp: new Date().toISOString(),
       });
       showToast(`Backup lengkap JSON berhasil diunduh (${res.filename}).`);
@@ -527,15 +596,15 @@ export const AdminDashboard = memo(function AdminDashboard({
 
   const handleDownloadSqlBackup = useCallback(async () => {
     if (backupBusyRef.current) return;
-    setBackupBusy('sql');
+    setBackupBusy("sql");
     try {
       const res = await onDownloadBackupSql();
       if (!res.ok) {
-        showToast(res.error || 'Gagal mengunduh dump SQL.');
+        showToast(res.error || "Gagal mengunduh dump SQL.");
         return;
       }
       setLastBackupInfo({
-        filename: res.filename || 'backup.sql',
+        filename: res.filename || "backup.sql",
         timestamp: new Date().toISOString(),
       });
       showToast(`Dump database SQL berhasil diunduh (${res.filename}).`);
@@ -547,16 +616,17 @@ export const AdminDashboard = memo(function AdminDashboard({
   const handleExecuteRestore = useCallback(
     async (
       archive: BackupArchive,
-      mode: 'merge' | 'replace',
+      mode: "merge" | "replace",
     ): Promise<{ ok: boolean; error?: string }> => {
-      if (backupBusyRef.current) return { ok: false, error: 'Proses backup lain sedang berjalan.' };
-      setBackupBusy('restore');
+      if (backupBusyRef.current)
+        return { ok: false, error: "Proses backup lain sedang berjalan." };
+      setBackupBusy("restore");
       try {
         const res = await onRestoreBackup(archive, mode);
         if (!res.ok) {
-          return { ok: false, error: res.error || 'Gagal memulihkan backup.' };
+          return { ok: false, error: res.error || "Gagal memulihkan backup." };
         }
-        showToast(res.message || 'Data backup berhasil dipulihkan.');
+        showToast(res.message || "Data backup berhasil dipulihkan.");
         return { ok: true };
       } finally {
         setBackupBusy(null);
@@ -583,7 +653,7 @@ export const AdminDashboard = memo(function AdminDashboard({
   const handleOpenUserEdit = useCallback(
     (userId: string) => {
       setUserEditTargetId(userId);
-      setActiveTab('user_edit');
+      setActiveTab("user_edit");
     },
     [setActiveTab],
   );
@@ -594,9 +664,9 @@ export const AdminDashboard = memo(function AdminDashboard({
     let siswa = 0;
     let rateLocked = 0;
     for (const u of users) {
-      if (u.role === 'admin') admin += 1;
-      else if (u.role === 'guru') guru += 1;
-      else if (u.role === 'siswa') siswa += 1;
+      if (u.role === "admin") admin += 1;
+      else if (u.role === "guru") guru += 1;
+      else if (u.role === "siswa") siswa += 1;
       if (u.rateLimitLocked) rateLocked += 1;
     }
     return { admin, guru, siswa, rateLocked, total: users.length };
@@ -613,21 +683,21 @@ export const AdminDashboard = memo(function AdminDashboard({
     }
 
     return users
-      .filter((u) => u.role === 'siswa')
+      .filter((u) => u.role === "siswa")
       .map((student) => {
         const session = sessionByUserId.get(student.id) ?? null;
         const studentAttempts = attemptsByStudentId.get(student.id) ?? [];
         const activeOrLatestAttempt =
-          studentAttempts.find((a) => a.status === 'locked') ??
-          studentAttempts.find((a) => a.status === 'in_progress') ??
+          studentAttempts.find((a) => a.status === "locked") ??
+          studentAttempts.find((a) => a.status === "in_progress") ??
           studentAttempts[0] ??
           null;
         const matchedExam = activeOrLatestAttempt
-          ? examById.get(activeOrLatestAttempt.examId) ?? null
+          ? (examById.get(activeOrLatestAttempt.examId) ?? null)
           : null;
-        const isInExam = activeOrLatestAttempt?.status === 'in_progress';
+        const isInExam = activeOrLatestAttempt?.status === "in_progress";
         const hasLoggedIn = Boolean(session) || Boolean(activeOrLatestAttempt);
-        const isOnline = session?.status === 'online' || isInExam;
+        const isOnline = session?.status === "online" || isInExam;
 
         return {
           student,
@@ -657,7 +727,7 @@ export const AdminDashboard = memo(function AdminDashboard({
       if (item.isOnline) onlineStudents += 1;
       if (item.isInExam) {
         inExamStudents += 1;
-        if (item.attempt?.cameraStatus === 'active') {
+        if (item.attempt?.cameraStatus === "active") {
           cameraActiveCount += 1;
         }
       }
@@ -677,8 +747,8 @@ export const AdminDashboard = memo(function AdminDashboard({
     let siswaCount = 0;
     for (const u of users) {
       if (u.active) activeUsers += 1;
-      if (u.role === 'guru') guruCount += 1;
-      else if (u.role === 'siswa') siswaCount += 1;
+      if (u.role === "guru") guruCount += 1;
+      else if (u.role === "siswa") siswaCount += 1;
     }
 
     let publishedExams = 0;
@@ -686,8 +756,8 @@ export const AdminDashboard = memo(function AdminDashboard({
     let closedExamsCount = 0;
     let totalQuestionsCount = 0;
     for (const e of exams) {
-      if (e.status === 'published') publishedExams += 1;
-      else if (e.status === 'closed') closedExamsCount += 1;
+      if (e.status === "published") publishedExams += 1;
+      else if (e.status === "closed") closedExamsCount += 1;
       else draftExamsCount += 1;
       totalQuestionsCount += getExamQuestionCount(e);
     }
@@ -698,10 +768,12 @@ export const AdminDashboard = memo(function AdminDashboard({
     let totalViolations = 0;
     for (const a of attempts) {
       totalViolations += a.violations.length;
-      if (a.status === 'locked') lockedAttempts.push(a);
-      else if (a.status === 'in_progress') inProgressAttemptsCount += 1;
-      else if (a.status === 'submitted') submittedAttemptsCount += 1;
+      if (a.status === "locked") lockedAttempts.push(a);
+      else if (a.status === "in_progress") inProgressAttemptsCount += 1;
+      else if (a.status === "submitted") submittedAttemptsCount += 1;
     }
+
+    const managedClassesCount = globalConfig.managedClasses?.length ?? 0;
 
     return {
       activeUsers,
@@ -709,7 +781,7 @@ export const AdminDashboard = memo(function AdminDashboard({
       draftExamsCount,
       closedExamsCount,
       totalQuestionsCount,
-      managedClassesCount: globalConfig.managedClasses.length,
+      managedClassesCount,
       lockedAttempts,
       inProgressAttemptsCount,
       submittedAttemptsCount,
@@ -718,82 +790,101 @@ export const AdminDashboard = memo(function AdminDashboard({
       siswaCount,
       onlineStudentsCount: monitorStats.onlineStudents,
     };
-  }, [users, exams, attempts, globalConfig.managedClasses.length, monitorStats.onlineStudents]);
+  }, [
+    users,
+    exams,
+    attempts,
+    globalConfig.managedClasses?.length,
+    monitorStats.onlineStudents,
+  ]);
 
   const activeExamParticipants = useMemo(() => {
     const prioritized = studentActivities
-      .filter((item) => item.isInExam || item.attempt?.status === 'locked')
+      .filter((item) => item.isInExam || item.attempt?.status === "locked")
       .slice(0, 5);
     if (prioritized.length >= 5) return prioritized;
     const seenIds = new Set(prioritized.map((item) => item.student.id));
     const fallback = studentActivities.filter(
-      (item) => !seenIds.has(item.student.id) && (Boolean(item.attempt) || item.isOnline),
+      (item) =>
+        !seenIds.has(item.student.id) &&
+        (Boolean(item.attempt) || item.isOnline),
     );
     return [...prioritized, ...fallback].slice(0, 5);
   }, [studentActivities]);
 
   const handleOpenInExamMonitor = useCallback(() => {
-    setMonitorFilter('in_exam');
-    setActiveTab('student_monitor');
+    setMonitorFilter("in_exam");
+    setActiveTab("student_monitor");
   }, [setActiveTab]);
 
   const handleOpenAllStudentsMonitor = useCallback(() => {
-    setMonitorFilter('all');
-    setActiveTab('student_monitor');
+    setMonitorFilter("all");
+    setActiveTab("student_monitor");
   }, [setActiveTab]);
 
-  const handleOpenProfile = useCallback(() => setActiveTab('profile'), [setActiveTab]);
+  const handleOpenProfile = useCallback(
+    () => setActiveTab("profile"),
+    [setActiveTab],
+  );
 
   const sidebarGroups: SidebarGroup[] = useMemo(
     () => [
       {
-        id: 'admin-utama',
-        label: 'Utama',
+        id: "admin-utama",
+        label: "Utama",
         items: [
           {
-            id: 'overview',
-            label: 'Ringkasan Sistem',
+            id: "overview",
+            label: "Ringkasan Sistem",
             icon: Activity,
-            active: activeTab === 'overview',
-            onSelect: () => setActiveTab('overview'),
+            active: activeTab === "overview",
+            onSelect: () => setActiveTab("overview"),
           },
           {
-            id: 'student_monitor',
-            label: 'Siswa Login & Ujian',
+            id: "student_monitor",
+            label: "Siswa Login & Ujian",
             icon: Monitor,
-            active: activeTab === 'student_monitor',
-            badge: monitorStats.onlineStudents > 0 ? monitorStats.onlineStudents : undefined,
-            badgeTone: 'emerald',
-            onSelect: () => setActiveTab('student_monitor'),
+            active: activeTab === "student_monitor",
+            badge:
+              monitorStats.onlineStudents > 0
+                ? monitorStats.onlineStudents
+                : undefined,
+            badgeTone: "emerald",
+            onSelect: () => setActiveTab("student_monitor"),
             subItems: [
               {
-                id: 'monitor-all',
-                label: 'Semua Peserta',
+                id: "monitor-all",
+                label: "Semua Peserta",
                 badge: monitorStats.totalStudents,
-                active: activeTab === 'student_monitor' && monitorFilter === 'all',
+                active:
+                  activeTab === "student_monitor" && monitorFilter === "all",
                 onSelect: () => {
-                  setActiveTab('student_monitor');
-                  setMonitorFilter('all');
+                  setActiveTab("student_monitor");
+                  setMonitorFilter("all");
                 },
               },
               {
-                id: 'monitor-logged-in',
-                label: 'Sudah Login',
+                id: "monitor-logged-in",
+                label: "Sudah Login",
                 badge: monitorStats.loggedInStudents,
-                active: activeTab === 'student_monitor' && monitorFilter === 'logged_in',
+                active:
+                  activeTab === "student_monitor" &&
+                  monitorFilter === "logged_in",
                 onSelect: () => {
-                  setActiveTab('student_monitor');
-                  setMonitorFilter('logged_in');
+                  setActiveTab("student_monitor");
+                  setMonitorFilter("logged_in");
                 },
               },
               {
-                id: 'monitor-in-exam',
-                label: 'Sedang Ujian',
+                id: "monitor-in-exam",
+                label: "Sedang Ujian",
                 badge: monitorStats.inExamStudents,
-                active: activeTab === 'student_monitor' && monitorFilter === 'in_exam',
+                active:
+                  activeTab === "student_monitor" &&
+                  monitorFilter === "in_exam",
                 onSelect: () => {
-                  setActiveTab('student_monitor');
-                  setMonitorFilter('in_exam');
+                  setActiveTab("student_monitor");
+                  setMonitorFilter("in_exam");
                 },
               },
             ],
@@ -801,140 +892,144 @@ export const AdminDashboard = memo(function AdminDashboard({
         ],
       },
       {
-        id: 'admin-akademik',
-        label: 'Akademik / Bank Soal',
+        id: "admin-akademik",
+        label: "Akademik / Bank Soal",
         items: [
           {
-            id: 'security',
-            label: 'Ujian & Kebijakan Global',
+            id: "security",
+            label: "Ujian & Kebijakan Global",
             icon: Settings,
-            active: activeTab === 'security',
-            onSelect: () => setActiveTab('security'),
+            active: activeTab === "security",
+            onSelect: () => setActiveTab("security"),
           },
           {
-            id: 'session_reset',
-            label: 'Reset Sesi & Peringatan',
+            id: "session_reset",
+            label: "Reset Sesi & Peringatan",
             icon: Unlock,
-            active: activeTab === 'session_reset',
-            badge: stats.lockedAttempts.length > 0 ? stats.lockedAttempts.length : undefined,
-            badgeTone: 'red',
-            onSelect: () => setActiveTab('session_reset'),
+            active: activeTab === "session_reset",
+            badge:
+              stats.lockedAttempts.length > 0
+                ? stats.lockedAttempts.length
+                : undefined,
+            badgeTone: "red",
+            onSelect: () => setActiveTab("session_reset"),
           },
         ],
       },
       {
-        id: 'admin-data',
-        label: 'Monitoring & Nilai',
+        id: "admin-data",
+        label: "Monitoring & Nilai",
         items: [
           {
-            id: 'score_recap',
-            label: 'Rekap Nilai Ujian',
+            id: "score_recap",
+            label: "Rekap Nilai Ujian",
             icon: FileSpreadsheet,
-            active: activeTab === 'score_recap',
-            onSelect: () => setActiveTab('score_recap'),
+            active: activeTab === "score_recap",
+            onSelect: () => setActiveTab("score_recap"),
           },
           {
-            id: 'question_analysis',
-            label: 'Analisis Soal',
+            id: "question_analysis",
+            label: "Analisis Soal",
             icon: BarChart3,
-            active: activeTab === 'question_analysis',
-            onSelect: () => setActiveTab('question_analysis'),
+            active: activeTab === "question_analysis",
+            onSelect: () => setActiveTab("question_analysis"),
           },
           {
-            id: 'users',
-            label: 'Manajemen Pengguna',
+            id: "users",
+            label: "Manajemen Pengguna",
             icon: Users,
-            active: activeTab === 'users',
+            active: activeTab === "users",
             badge: roleCounts.total,
-            badgeTone: 'blue',
-            onSelect: () => setActiveTab('users'),
+            badgeTone: "blue",
+            onSelect: () => setActiveTab("users"),
             subItems: [
               {
-                id: 'users-all',
-                label: 'Semua Pengguna',
+                id: "users-all",
+                label: "Semua Pengguna",
                 badge: roleCounts.total,
-                active: activeTab === 'users' && roleFilter === 'all',
+                active: activeTab === "users" && roleFilter === "all",
                 onSelect: () => {
-                  setActiveTab('users');
-                  setRoleFilter('all');
+                  setActiveTab("users");
+                  setRoleFilter("all");
                 },
               },
               {
-                id: 'users-admin',
-                label: 'Administrator',
+                id: "users-admin",
+                label: "Administrator",
                 badge: roleCounts.admin,
-                active: activeTab === 'users' && roleFilter === 'admin',
+                active: activeTab === "users" && roleFilter === "admin",
                 onSelect: () => {
-                  setActiveTab('users');
-                  setRoleFilter('admin');
+                  setActiveTab("users");
+                  setRoleFilter("admin");
                 },
               },
               {
-                id: 'users-guru',
-                label: 'Guru / Pengawas',
+                id: "users-guru",
+                label: "Guru / Pengawas",
                 badge: roleCounts.guru,
-                active: activeTab === 'users' && roleFilter === 'guru',
+                active: activeTab === "users" && roleFilter === "guru",
                 onSelect: () => {
-                  setActiveTab('users');
-                  setRoleFilter('guru');
+                  setActiveTab("users");
+                  setRoleFilter("guru");
                 },
               },
               {
-                id: 'users-siswa',
-                label: 'Siswa / Peserta',
+                id: "users-siswa",
+                label: "Siswa / Peserta",
                 badge: roleCounts.siswa,
-                active: activeTab === 'users' && roleFilter === 'siswa',
+                active: activeTab === "users" && roleFilter === "siswa",
                 onSelect: () => {
-                  setActiveTab('users');
-                  setRoleFilter('siswa');
+                  setActiveTab("users");
+                  setRoleFilter("siswa");
                 },
               },
             ],
           },
           {
-            id: 'user_edit',
-            label: 'Edit & Reset Akun',
+            id: "user_edit",
+            label: "Edit & Reset Akun",
             icon: KeyRound,
-            active: activeTab === 'user_edit',
-            badge: roleCounts.rateLocked > 0 ? roleCounts.rateLocked : undefined,
-            badgeTone: 'red',
-            onSelect: () => setActiveTab('user_edit'),
+            active: activeTab === "user_edit",
+            badge:
+              roleCounts.rateLocked > 0 ? roleCounts.rateLocked : undefined,
+            badgeTone: "red",
+            onSelect: () => setActiveTab("user_edit"),
           },
           {
-            id: 'audit',
-            label: 'Log Audit Keamanan',
+            id: "audit",
+            label: "Log Audit Keamanan",
             icon: FileText,
-            active: activeTab === 'audit',
+            active: activeTab === "audit",
             badge: auditLogs.length > 0 ? auditLogs.length : undefined,
-            badgeTone: 'slate',
-            onSelect: () => setActiveTab('audit'),
+            badgeTone: "slate",
+            onSelect: () => setActiveTab("audit"),
           },
           {
-            id: 'database',
-            label: 'Database & Backup',
+            id: "database",
+            label: "Database & Backup",
             icon: Database,
-            active: activeTab === 'database',
-            onSelect: () => setActiveTab('database'),
+            active: activeTab === "database",
+            onSelect: () => setActiveTab("database"),
           },
         ],
       },
       {
-        id: 'admin-pengaturan',
-        label: 'Pengaturan',
+        id: "admin-pengaturan",
+        label: "Pengaturan",
         items: [
           {
-            id: 'traffic',
-            label: 'Trafik & Kontrol Beban',
+            id: "traffic",
+            label: "Trafik & Kontrol Beban",
             icon: Gauge,
-            active: activeTab === 'traffic',
-            onSelect: () => setActiveTab('traffic'),
+            active: activeTab === "traffic",
+            onSelect: () => setActiveTab("traffic"),
           },
           {
-            id: 'profile',
-            label: 'Profil Saya',
+            id: "profile",
+            label: "Profil Saya",
             icon: UserCog,
-            active: activeTab === 'profile',
-            onSelect: () => setActiveTab('profile'),
+            active: activeTab === "profile",
+            onSelect: () => setActiveTab("profile"),
           },
         ],
       },
@@ -957,121 +1052,123 @@ export const AdminDashboard = memo(function AdminDashboard({
   const quickSearchItems: QuickSearchItem[] = useMemo(
     () => [
       {
-        id: 'nav-overview',
-        label: 'Ringkasan Sistem',
-        description: 'Beranda monitoring & metrik utama CBT',
-        category: 'Utama',
-        keywords: 'beranda home monitoring kpi server',
+        id: "nav-overview",
+        label: "Ringkasan Sistem",
+        description: "Beranda monitoring & metrik utama CBT",
+        category: "Utama",
+        keywords: "beranda home monitoring kpi server",
         icon: Activity,
-        onSelect: () => setActiveTab('overview'),
+        onSelect: () => setActiveTab("overview"),
       },
       {
-        id: 'nav-monitor',
-        label: 'Siswa Login & Ujian',
+        id: "nav-monitor",
+        label: "Siswa Login & Ujian",
         description: `${monitorStats.onlineStudents} online · ${monitorStats.inExamStudents} sedang ujian`,
-        category: 'Utama',
-        keywords: 'monitor siswa peserta online ujian',
+        category: "Utama",
+        keywords: "monitor siswa peserta online ujian",
         icon: Monitor,
-        onSelect: () => setActiveTab('student_monitor'),
+        onSelect: () => setActiveTab("student_monitor"),
       },
       {
-        id: 'nav-security',
-        label: 'Ujian & Kebijakan Global',
+        id: "nav-security",
+        label: "Ujian & Kebijakan Global",
         description: `${exams.length} paket ujian & aturan keamanan`,
-        category: 'Akademik',
-        keywords: 'ujian paket kebijakan global fullscreen',
+        category: "Akademik",
+        keywords: "ujian paket kebijakan global fullscreen",
         icon: Settings,
-        onSelect: () => setActiveTab('security'),
+        onSelect: () => setActiveTab("security"),
       },
       {
-        id: 'nav-reset',
-        label: 'Reset Sesi & Peringatan',
+        id: "nav-reset",
+        label: "Reset Sesi & Peringatan",
         description: `${stats.lockedAttempts.length} sesi terkunci menunggu reset`,
-        category: 'Akademik',
-        keywords: 'reset kunci sesi pelanggaran',
+        category: "Akademik",
+        keywords: "reset kunci sesi pelanggaran",
         icon: Unlock,
-        onSelect: () => setActiveTab('session_reset'),
+        onSelect: () => setActiveTab("session_reset"),
       },
       {
-        id: 'nav-score-recap',
-        label: 'Rekap Nilai Ujian',
-        description: 'Ringkasan nilai peserta per kelas, ekspor & cetak A4',
-        category: 'Akademik',
-        keywords: 'rekap nilai kkm ekspor excel cetak print pdf',
+        id: "nav-score-recap",
+        label: "Rekap Nilai Ujian",
+        description: "Ringkasan nilai peserta per kelas, ekspor & cetak A4",
+        category: "Akademik",
+        keywords: "rekap nilai kkm ekspor excel cetak print pdf",
         icon: FileSpreadsheet,
-        onSelect: () => setActiveTab('score_recap'),
+        onSelect: () => setActiveTab("score_recap"),
       },
       {
-        id: 'nav-question-analysis',
-        label: 'Analisis Soal',
-        description: 'Tingkat kesukaran, daya pembeda & pengecoh butir soal',
-        category: 'Akademik',
-        keywords: 'analisis soal butir psikometri statistik',
+        id: "nav-question-analysis",
+        label: "Analisis Soal",
+        description: "Tingkat kesukaran, daya pembeda & pengecoh butir soal",
+        category: "Akademik",
+        keywords: "analisis soal butir psikometri statistik",
         icon: BarChart3,
-        onSelect: () => setActiveTab('question_analysis'),
+        onSelect: () => setActiveTab("question_analysis"),
       },
       {
-        id: 'nav-users',
-        label: 'Manajemen Pengguna',
+        id: "nav-users",
+        label: "Manajemen Pengguna",
         description: `${roleCounts.total} akun terdaftar (Admin, Guru, Siswa)`,
-        category: 'Data',
-        keywords: 'user pengguna guru siswa admin kelas',
+        category: "Data",
+        keywords: "user pengguna guru siswa admin kelas",
         icon: Users,
-        onSelect: () => setActiveTab('users'),
+        onSelect: () => setActiveTab("users"),
       },
       {
-        id: 'nav-user-edit',
-        label: 'Edit & Reset Akun Pengguna',
-        description: 'Reset lupa kata sandi, edit identitas akun & buka kunci rate limit',
-        category: 'Data',
-        keywords: 'edit akun lupa sandi reset password rate limit sesi perangkat nis nip',
+        id: "nav-user-edit",
+        label: "Edit & Reset Akun Pengguna",
+        description:
+          "Reset lupa kata sandi, edit identitas akun & buka kunci rate limit",
+        category: "Data",
+        keywords:
+          "edit akun lupa sandi reset password rate limit sesi perangkat nis nip",
         icon: KeyRound,
-        onSelect: () => setActiveTab('user_edit'),
+        onSelect: () => setActiveTab("user_edit"),
       },
       {
-        id: 'nav-audit',
-        label: 'Log Audit Keamanan',
+        id: "nav-audit",
+        label: "Log Audit Keamanan",
         description: `${auditLogs.length} rekaman aktivitas sistem`,
-        category: 'Data',
-        keywords: 'audit log keamanan aktivitas',
+        category: "Data",
+        keywords: "audit log keamanan aktivitas",
         icon: FileText,
-        onSelect: () => setActiveTab('audit'),
+        onSelect: () => setActiveTab("audit"),
       },
       {
-        id: 'nav-database',
-        label: 'Database & Backup',
-        description: 'Ekspor JSON, SQL & pemulihan data',
-        category: 'Data',
-        keywords: 'database backup restore sql json',
+        id: "nav-database",
+        label: "Database & Backup",
+        description: "Ekspor JSON, SQL & pemulihan data",
+        category: "Data",
+        keywords: "database backup restore sql json",
         icon: Database,
-        onSelect: () => setActiveTab('database'),
+        onSelect: () => setActiveTab("database"),
       },
       {
-        id: 'nav-traffic',
-        label: 'Trafik & Kontrol Beban',
-        description: 'Kapasitas sesi bersamaan & rate limit',
-        category: 'Pengaturan',
-        keywords: 'trafik beban server kapasitas rate limit',
+        id: "nav-traffic",
+        label: "Trafik & Kontrol Beban",
+        description: "Kapasitas sesi bersamaan & rate limit",
+        category: "Pengaturan",
+        keywords: "trafik beban server kapasitas rate limit",
         icon: Gauge,
-        onSelect: () => setActiveTab('traffic'),
+        onSelect: () => setActiveTab("traffic"),
       },
       {
-        id: 'nav-profile',
-        label: 'Profil Saya',
-        description: 'Pengaturan akun & kata sandi pribadi',
-        category: 'Pengaturan',
-        keywords: 'profil akun sandi password',
+        id: "nav-profile",
+        label: "Profil Saya",
+        description: "Pengaturan akun & kata sandi pribadi",
+        category: "Pengaturan",
+        keywords: "profil akun sandi password",
         icon: UserCog,
-        onSelect: () => setActiveTab('profile'),
+        onSelect: () => setActiveTab("profile"),
       },
       ...exams.slice(0, 6).map((exam) => ({
         id: `exam-${exam.id}`,
         label: exam.title,
         description: `${exam.subject} · Token ${exam.token}`,
-        category: 'Paket Ujian',
+        category: "Paket Ujian",
         keywords: `${exam.subject} ${exam.token}`,
         icon: Settings,
-        onSelect: () => setActiveTab('security'),
+        onSelect: () => setActiveTab("security"),
       })),
     ],
     [
@@ -1092,80 +1189,94 @@ export const AdminDashboard = memo(function AdminDashboard({
         id: `locked-${att.id}`,
         title: `Sesi Terkunci: ${att.studentName}`,
         detail: `${att.examTitle} · ${att.violations.length}x pelanggaran`,
-        tone: 'critical',
-        onClick: () => setActiveTab('session_reset'),
+        tone: "critical",
+        onClick: () => setActiveTab("session_reset"),
       });
     }
     if (globalConfig.maintenanceMode) {
       items.push({
-        id: 'maintenance-mode',
-        title: 'Mode Pemeliharaan Aktif',
-        detail: 'Login Guru & Siswa sementara ditutup.',
-        tone: 'warning',
-        onClick: () => setActiveTab('security'),
+        id: "maintenance-mode",
+        title: "Mode Pemeliharaan Aktif",
+        detail: "Login Guru & Siswa sementara ditutup.",
+        tone: "warning",
+        onClick: () => setActiveTab("security"),
       });
     }
-    for (const log of auditLogs.filter((l) => l.severity !== 'info').slice(0, 3)) {
+    for (const log of auditLogs
+      .filter((l) => l.severity !== "info")
+      .slice(0, 3)) {
       items.push({
         id: `audit-${log.id}`,
         title: log.action,
         detail: `${log.actorName} · ${log.target}`,
-        timeLabel: new Date(log.timestamp).toLocaleTimeString('id-ID', {
-          hour: '2-digit',
-          minute: '2-digit',
+        timeLabel: new Date(log.timestamp).toLocaleTimeString("id-ID", {
+          hour: "2-digit",
+          minute: "2-digit",
         }),
-        tone: log.severity === 'critical' ? 'critical' : 'warning',
-        onClick: () => setActiveTab('audit'),
+        tone: log.severity === "critical" ? "critical" : "warning",
+        onClick: () => setActiveTab("audit"),
       });
     }
     return items;
-  }, [auditLogs, globalConfig.maintenanceMode, setActiveTab, stats.lockedAttempts]);
+  }, [
+    auditLogs,
+    globalConfig.maintenanceMode,
+    setActiveTab,
+    stats.lockedAttempts,
+  ]);
 
   const handleChangeAnalyticsSection = useCallback(
-    (section: 'recap' | 'analysis') => {
-      setActiveTab(section === 'analysis' ? 'question_analysis' : 'score_recap');
+    (section: "recap" | "analysis") => {
+      setActiveTab(
+        section === "analysis" ? "question_analysis" : "score_recap",
+      );
     },
     [setActiveTab],
   );
 
   const adminPageKey =
-    activeTab === 'score_recap' || activeTab === 'question_analysis' ? 'analytics' : activeTab;
+    activeTab === "score_recap" || activeTab === "question_analysis"
+      ? "analytics"
+      : activeTab;
 
-  const mobileNavItems = useMemo(() => [
-    {
-      id: 'overview',
-      label: 'Ringkasan',
-      icon: Activity,
-      active: activeTab === 'overview',
-      onClick: () => setActiveTab('overview'),
-    },
-    {
-      id: 'student_monitor',
-      label: 'Monitoring',
-      icon: Monitor,
-      active: activeTab === 'student_monitor',
-      onClick: () => setActiveTab('student_monitor'),
-    },
-    {
-      id: 'users',
-      label: 'Pengguna',
-      icon: Users,
-      active: activeTab === 'users' || activeTab === 'user_edit',
-      onClick: () => setActiveTab('users'),
-    },
-    {
-      id: 'security',
-      label: 'Pengaturan',
-      icon: Settings,
-      active:
-        activeTab === 'security' ||
-        activeTab === 'session_reset' ||
-        activeTab === 'database' ||
-        activeTab === 'audit' ||
-        activeTab === 'traffic',
-      onClick: () => setActiveTab('security'),
-    },
-  ], [activeTab, setActiveTab]);
+  const mobileNavItems = useMemo(
+    () => [
+      {
+        id: "overview",
+        label: "Ringkasan",
+        icon: Activity,
+        active: activeTab === "overview",
+        onClick: () => setActiveTab("overview"),
+      },
+      {
+        id: "student_monitor",
+        label: "Monitoring",
+        icon: Monitor,
+        active: activeTab === "student_monitor",
+        onClick: () => setActiveTab("student_monitor"),
+      },
+      {
+        id: "users",
+        label: "Pengguna",
+        icon: Users,
+        active: activeTab === "users" || activeTab === "user_edit",
+        onClick: () => setActiveTab("users"),
+      },
+      {
+        id: "security",
+        label: "Pengaturan",
+        icon: Settings,
+        active:
+          activeTab === "security" ||
+          activeTab === "session_reset" ||
+          activeTab === "database" ||
+          activeTab === "audit" ||
+          activeTab === "traffic",
+        onClick: () => setActiveTab("security"),
+      },
+    ],
+    [activeTab, setActiveTab],
+  );
 
   return (
     <AppSidebarLayout
@@ -1221,172 +1332,182 @@ export const AdminDashboard = memo(function AdminDashboard({
         </>
       }
     >
-      <Suspense fallback={<ViewSkeleton fullScreen={false} immediate variant={ADMIN_TAB_SKELETON_MAP[activeTab]} />}>
-        {activeTab === 'overview' && (
-            <AdminOverviewPanel
-              currentUser={currentUser}
-              usersCount={users.length}
-              exams={exams}
-              attempts={attempts}
-              studentActivities={studentActivities}
-              stats={stats}
-              auditLogs={auditLogs}
-              globalConfig={globalConfig}
-              dbStatus={dbStatus}
-              isRefreshing={isRefreshing}
-              onSyncMysql={onSyncMysql}
-              onFetchTrafficTelemetry={onFetchTrafficTelemetry}
-              onNavigateTab={setActiveTab}
-              onOpenActiveExamMonitor={handleOpenInExamMonitor}
-              onOpenAllStudentsMonitor={handleOpenAllStudentsMonitor}
-            />
-          )}
+      <Suspense
+        fallback={
+          <ViewSkeleton
+            fullScreen={false}
+            immediate
+            variant={ADMIN_TAB_SKELETON_MAP[activeTab]}
+          />
+        }
+      >
+        {activeTab === "overview" && (
+          <AdminOverviewPanel
+            currentUser={currentUser}
+            usersCount={users.length}
+            exams={exams}
+            attempts={attempts}
+            studentActivities={studentActivities}
+            stats={stats}
+            auditLogs={auditLogs}
+            globalConfig={globalConfig}
+            dbStatus={dbStatus}
+            isRefreshing={isRefreshing}
+            onSyncMysql={onSyncMysql}
+            onFetchTrafficTelemetry={onFetchTrafficTelemetry}
+            onNavigateTab={setActiveTab}
+            onOpenActiveExamMonitor={handleOpenInExamMonitor}
+            onOpenAllStudentsMonitor={handleOpenAllStudentsMonitor}
+          />
+        )}
 
-          {activeTab === 'student_monitor' && (
-            <AdminStudentMonitorPanel
-              studentActivities={studentActivities}
-              monitorStats={monitorStats}
-              lockedAttemptsCount={stats.lockedAttempts.length}
-              monitorFilter={monitorFilter}
-              isRefreshing={isRefreshing}
-              onSetMonitorFilter={setMonitorFilter}
-              onSyncMysql={onSyncMysql}
-              onRequestResetAttempt={handleAdminResetExam}
-            />
-          )}
+        {activeTab === "student_monitor" && (
+          <AdminStudentMonitorPanel
+            studentActivities={studentActivities}
+            monitorStats={monitorStats}
+            lockedAttemptsCount={stats.lockedAttempts.length}
+            monitorFilter={monitorFilter}
+            isRefreshing={isRefreshing}
+            onSetMonitorFilter={setMonitorFilter}
+            onSyncMysql={onSyncMysql}
+            onRequestResetAttempt={handleAdminResetExam}
+          />
+        )}
 
-          {activeTab === 'session_reset' && (
-            <AdminSessionResetPanel
-              lockedAttempts={stats.lockedAttempts}
-              auditLogs={auditLogs}
-              totalViolations={stats.totalViolations}
-              isRefreshing={isRefreshing}
-              onSyncMysql={onSyncMysql}
-              onRequestResetAttempt={handleAdminResetExam}
-              onNavigateTab={setActiveTab}
-            />
-          )}
+        {activeTab === "session_reset" && (
+          <AdminSessionResetPanel
+            lockedAttempts={stats.lockedAttempts}
+            auditLogs={auditLogs}
+            totalViolations={stats.totalViolations}
+            isRefreshing={isRefreshing}
+            onSyncMysql={onSyncMysql}
+            onRequestResetAttempt={handleAdminResetExam}
+            onNavigateTab={setActiveTab}
+          />
+        )}
 
-          {(activeTab === 'score_recap' || activeTab === 'question_analysis') && (
-            <TeacherAnalyticsPanel
-              currentUserId={currentUser.id}
-              currentUserRole={currentUser.role}
-              exams={exams}
-              attempts={attempts}
-              isLoading={isLoadingData}
-              activeSection={activeTab === 'question_analysis' ? 'analysis' : 'recap'}
-              onChangeSection={handleChangeAnalyticsSection}
-              onEnsureExamQuestions={onEnsureExamQuestions}
-              onShowToast={showToast}
-            />
-          )}
+        {(activeTab === "score_recap" || activeTab === "question_analysis") && (
+          <TeacherAnalyticsPanel
+            currentUserId={currentUser.id}
+            currentUserRole={currentUser.role}
+            exams={exams}
+            attempts={attempts}
+            isLoading={isLoadingData}
+            activeSection={
+              activeTab === "question_analysis" ? "analysis" : "recap"
+            }
+            onChangeSection={handleChangeAnalyticsSection}
+            onEnsureExamQuestions={onEnsureExamQuestions}
+            onShowToast={showToast}
+          />
+        )}
 
-          {activeTab === 'traffic' && (
-            <AdminTrafficPanel
-              globalConfig={globalConfig}
-              dbMode={dbStatus.mode}
-              fallbackInExam={monitorStats.inExamStudents}
-              fallbackOnline={monitorStats.onlineStudents}
-              onUpdateGlobalConfig={onUpdateGlobalConfig}
-              onFetchTrafficTelemetry={onFetchTrafficTelemetry}
-              onShowToast={showToast}
-            />
-          )}
+        {activeTab === "traffic" && (
+          <AdminTrafficPanel
+            globalConfig={globalConfig}
+            dbMode={dbStatus.mode}
+            fallbackInExam={monitorStats.inExamStudents}
+            fallbackOnline={monitorStats.onlineStudents}
+            onUpdateGlobalConfig={onUpdateGlobalConfig}
+            onFetchTrafficTelemetry={onFetchTrafficTelemetry}
+            onShowToast={showToast}
+          />
+        )}
 
-          {activeTab === 'users' && (
-            <AdminUsersPanel
-              currentUserId={currentUser.id}
-              users={users}
-              globalConfig={globalConfig}
-              roleFilter={roleFilter}
-              isLoading={isLoadingData}
-              onSetRoleFilter={setRoleFilter}
-              onCreateUser={onCreateUser}
-              onCreateUsersBatch={onCreateUsersBatch}
-              onUpdateTeacherAssignedClasses={onUpdateTeacherAssignedClasses}
-              onUpdateGlobalConfig={onUpdateGlobalConfig}
-              onToggleUserActive={onToggleUserActive}
-              onDeleteUser={onDeleteUser}
-              onOpenUserEdit={handleOpenUserEdit}
-              onShowToast={showToast}
-            />
-          )}
+        {activeTab === "users" && (
+          <AdminUsersPanel
+            currentUserId={currentUser.id}
+            users={users}
+            globalConfig={globalConfig}
+            roleFilter={roleFilter}
+            isLoading={isLoadingData}
+            onSetRoleFilter={setRoleFilter}
+            onCreateUser={onCreateUser}
+            onCreateUsersBatch={onCreateUsersBatch}
+            onUpdateTeacherAssignedClasses={onUpdateTeacherAssignedClasses}
+            onUpdateGlobalConfig={onUpdateGlobalConfig}
+            onToggleUserActive={onToggleUserActive}
+            onDeleteUser={onDeleteUser}
+            onOpenUserEdit={handleOpenUserEdit}
+            onShowToast={showToast}
+          />
+        )}
 
-          {activeTab === 'user_edit' && (
-            <AdminUserEditPage
-              currentUserId={currentUser.id}
-              users={users}
-              userSessions={userSessions}
-              globalConfig={globalConfig}
-              dbMode={dbStatus.mode}
-              initialSelectedUserId={userEditTargetId}
-              onConsumeInitialUserId={() => setUserEditTargetId(null)}
-              onFetchAdminUsers={onFetchAdminUsers}
-              onFetchAdminUserDetail={onFetchAdminUserDetail}
-              onUpdateUser={onAdminUpdateUser}
-              onResetUserPassword={onAdminResetUserPassword}
-              onUnlockRateLimit={onAdminUnlockUserRateLimit}
-              onResetUserSessions={onAdminResetUserSessions}
-              onShowToast={showToast}
-            />
-          )}
+        {activeTab === "user_edit" && (
+          <AdminUserEditPage
+            currentUserId={currentUser.id}
+            users={users}
+            userSessions={userSessions}
+            globalConfig={globalConfig}
+            dbMode={dbStatus.mode}
+            initialSelectedUserId={userEditTargetId}
+            onConsumeInitialUserId={() => setUserEditTargetId(null)}
+            onFetchAdminUsers={onFetchAdminUsers}
+            onFetchAdminUserDetail={onFetchAdminUserDetail}
+            onUpdateUser={onAdminUpdateUser}
+            onResetUserPassword={onAdminResetUserPassword}
+            onUnlockRateLimit={onAdminUnlockUserRateLimit}
+            onResetUserSessions={onAdminResetUserSessions}
+            onShowToast={showToast}
+          />
+        )}
 
-          {activeTab === 'security' && (
-            <AdminSecurityPanel
-              currentUserId={currentUser.id}
-              currentUserRole={currentUser.role}
-              exams={exams}
-              globalConfig={globalConfig}
-              isLoadingData={isLoadingData}
-              onUpdateGlobalConfig={onUpdateGlobalConfig}
-              onUpdateExam={onUpdateExam}
-              onUpdateExamStatus={onUpdateExamStatus}
-              onAddQuestion={onAddQuestion}
-              onUpdateQuestion={onUpdateQuestion}
-              onToggleQuestionStatus={onToggleQuestionStatus}
-              onDeleteQuestion={onDeleteQuestion}
-              onAddQuestionsBatch={onAddQuestionsBatch}
-              onCopyQuestionsFromExam={onCopyQuestionsFromExam}
-              onFetchQuestionsPage={onFetchQuestionsPage}
-              onFetchQuestionDetail={onFetchQuestionDetail}
-              onEnsureExamQuestions={onEnsureExamQuestions}
-              onUploadQuestionMedia={onUploadQuestionMedia}
-              onDeleteQuestionMedia={onDeleteQuestionMedia}
-              onResetDemoData={onResetDemoData}
-              onShowToast={showToast}
-            />
-          )}
+        {activeTab === "security" && (
+          <AdminSecurityPanel
+            currentUserId={currentUser.id}
+            currentUserRole={currentUser.role}
+            exams={exams}
+            globalConfig={globalConfig}
+            isLoadingData={isLoadingData}
+            onUpdateGlobalConfig={onUpdateGlobalConfig}
+            onUpdateExam={onUpdateExam}
+            onUpdateExamStatus={onUpdateExamStatus}
+            onAddQuestion={onAddQuestion}
+            onUpdateQuestion={onUpdateQuestion}
+            onToggleQuestionStatus={onToggleQuestionStatus}
+            onDeleteQuestion={onDeleteQuestion}
+            onAddQuestionsBatch={onAddQuestionsBatch}
+            onCopyQuestionsFromExam={onCopyQuestionsFromExam}
+            onFetchQuestionsPage={onFetchQuestionsPage}
+            onFetchQuestionDetail={onFetchQuestionDetail}
+            onEnsureExamQuestions={onEnsureExamQuestions}
+            onUploadQuestionMedia={onUploadQuestionMedia}
+            onDeleteQuestionMedia={onDeleteQuestionMedia}
+            onResetDemoData={onResetDemoData}
+            onShowToast={showToast}
+          />
+        )}
 
-          {activeTab === 'audit' && <AdminAuditPanel auditLogs={auditLogs} />}
+        {activeTab === "audit" && <AdminAuditPanel auditLogs={auditLogs} />}
 
-          {activeTab === 'database' && (
-            <AdminDatabasePanel
-              usersCount={users.length}
-              exams={exams}
-              attempts={attempts}
-              auditLogsCount={auditLogs.length}
-              userSessionsCount={userSessions.length}
-              dbStatus={dbStatus}
-              isRefreshing={isRefreshing}
-              backupBusy={backupBusy}
-              lastBackupInfo={lastBackupInfo}
-              onSyncMysql={onSyncMysql}
-              onDownloadJsonBackup={handleDownloadJsonBackup}
-              onDownloadSqlBackup={handleDownloadSqlBackup}
-              onExecuteRestore={handleExecuteRestore}
-              onShowToast={showToast}
-            />
-          )}
+        {activeTab === "database" && (
+          <AdminDatabasePanel
+            usersCount={users.length}
+            exams={exams}
+            attempts={attempts}
+            auditLogsCount={auditLogs.length}
+            userSessionsCount={userSessions.length}
+            dbStatus={dbStatus}
+            isRefreshing={isRefreshing}
+            backupBusy={backupBusy}
+            lastBackupInfo={lastBackupInfo}
+            onSyncMysql={onSyncMysql}
+            onDownloadJsonBackup={handleDownloadJsonBackup}
+            onDownloadSqlBackup={handleDownloadSqlBackup}
+            onExecuteRestore={handleExecuteRestore}
+            onShowToast={showToast}
+          />
+        )}
 
-          {activeTab === 'profile' && (
-            <ProfilePage
-              user={currentUser}
-              onUpdateProfile={onUpdateProfile}
-              onUploadAvatar={onUploadAvatar}
-              onDeleteAvatar={onDeleteAvatar}
-              onChangePassword={onChangePassword}
-            />
-          )}
+        {activeTab === "profile" && (
+          <ProfilePage
+            user={currentUser}
+            onUpdateProfile={onUpdateProfile}
+            onUploadAvatar={onUploadAvatar}
+            onDeleteAvatar={onDeleteAvatar}
+            onChangePassword={onChangePassword}
+          />
+        )}
       </Suspense>
 
       {/* Confirm Reset Exam Modal (Admin Only, preserves saved answers) */}
@@ -1415,12 +1536,14 @@ export const AdminDashboard = memo(function AdminDashboard({
             <div className="p-6 space-y-4 overflow-y-auto">
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs">
                 <p className="font-bold text-slate-900 text-sm">
-                  {resetConfirmAttempt.studentName}{' '}
+                  {resetConfirmAttempt.studentName}{" "}
                   <span className="font-mono text-xs text-slate-500">
                     ({resetConfirmAttempt.studentClass})
                   </span>
                 </p>
-                <p className="text-slate-600">{resetConfirmAttempt.examTitle}</p>
+                <p className="text-slate-600">
+                  {resetConfirmAttempt.examTitle}
+                </p>
                 <p className="text-red-600 font-mono">
                   Pelanggaran tercatat: {resetConfirmAttempt.violations.length}x
                 </p>
@@ -1430,11 +1553,14 @@ export const AdminDashboard = memo(function AdminDashboard({
                 <p className="font-bold flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>
-                    {Object.keys(resetConfirmAttempt.answers).length} Jawaban Tersimpan Tetap Aman
+                    {Object.keys(resetConfirmAttempt.answers).length} Jawaban
+                    Tersimpan Tetap Aman
                   </span>
                 </p>
                 <p className="text-emerald-800 leading-relaxed">
-                  Reset akan membuka kembali akses ujian siswa dan menghapus kunci pelanggaran tanpa menghilangkan jawaban maupun sisa waktu pengerjaan.
+                  Reset akan membuka kembali akses ujian siswa dan menghapus
+                  kunci pelanggaran tanpa menghilangkan jawaban maupun sisa
+                  waktu pengerjaan.
                 </p>
               </div>
 

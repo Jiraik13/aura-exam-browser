@@ -235,6 +235,35 @@ function isSameOriginCookieMutation(req: Request): boolean {
   }
 }
 
+export function readAuthContext(req: Request): AuthContext | null {
+  const authHeader = req.headers.authorization;
+  let token: string | null = null;
+  let authSource: 'bearer' | 'cookie' | null = null;
+
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.slice(7).trim();
+    authSource = 'bearer';
+  } else {
+    const cookies = parseCookieHeader(req.headers.cookie);
+    if (cookies[AUTH_COOKIE_NAME]) {
+      token = cookies[AUTH_COOKIE_NAME];
+      authSource = 'cookie';
+    }
+  }
+
+  if (!token || !authSource) return null;
+
+  const isMutatingMethod = !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase());
+  if (authSource === 'cookie' && isMutatingMethod && !isSameOriginCookieMutation(req)) {
+    return null;
+  }
+
+  const ctx = verifyAuthToken(token);
+  if (!ctx) return null;
+  if (isUserTokenRevoked(ctx.userId, ctx.iat)) return null;
+  return ctx;
+}
+
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization;
   let token: string | null = null;

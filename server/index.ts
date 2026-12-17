@@ -15,6 +15,7 @@ import {
   isBcryptHash,
   isScryptHash,
   isServerExamBeforeStart,
+  readAuthContext,
   recordFailedLoginAttempt,
   requireAuth,
   requireRole,
@@ -1412,6 +1413,53 @@ app.post(
     }
   },
 );
+
+// Lightweight auth status check (no 401 for anonymous users; avoids noisy session probe)
+app.get("/api/auth/me", async (req: Request, res: Response) => {
+  try {
+    const auth = readAuthContext(req);
+    if (!auth) {
+      res.json({ ok: true, authenticated: false });
+      return;
+    }
+
+    const pool = getPool();
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT id, role, active, must_change_password, tokens_invalid_before
+       FROM users WHERE id = ? LIMIT 1`,
+      [auth.userId],
+    );
+    const row = rows[0];
+    if (!row || !row.active) {
+      res.json({ ok: true, authenticated: false });
+      return;
+    }
+
+    const invalidBefore = Number(row.tokens_invalid_before ?? 0);
+    if (invalidBefore > 0) {
+      syncUserTokenRevocationEpoch(auth.userId, invalidBefore);
+      if (auth.iat < invalidBefore) {
+        res.json({ ok: true, authenticated: false });
+        return;
+      }
+    }
+
+    res.json({
+      ok: true,
+      authenticated: true,
+      userId: String(row.id),
+      role: String(row.role) as UserRole,
+      mustChangePassword: Boolean(row.must_change_password),
+    });
+  } catch (err) {
+    // Do not leak internals; frontend can retry/fallback.
+    res.status(503).json({
+      ok: false,
+      authenticated: false,
+      error: err instanceof Error ? err.message : "Auth check unavailable",
+    });
+  }
+});
 
 // Role-Scoped Authenticated Session Data (replaces unprotected global /api/bootstrap)
 app.get(

@@ -172,6 +172,9 @@ function loadCurrentUserId(): string | null {
 }
 
 const SESSION_ROLE_HINT_KEY = 'aura_session_role_hint_v1';
+const SESSION_PRESENCE_KEY = 'aura_has_session_v1';
+
+export type AuthStatus = 'checking' | 'authenticated' | 'unauthenticated' | 'error';
 
 function loadSessionRoleHint(): UserRole | null {
   if (typeof window === 'undefined') return null;
@@ -193,6 +196,28 @@ function writeSessionRoleHint(role: UserRole | null): void {
       window.sessionStorage.setItem(SESSION_ROLE_HINT_KEY, role);
     } else {
       window.sessionStorage.removeItem(SESSION_ROLE_HINT_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadSessionPresenceHint(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SESSION_PRESENCE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeSessionPresenceHint(active: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (active) {
+      window.localStorage.setItem(SESSION_PRESENCE_KEY, '1');
+    } else {
+      window.localStorage.removeItem(SESSION_PRESENCE_KEY);
     }
   } catch {
     // ignore storage errors
@@ -250,6 +275,7 @@ export function useExamStore() {
   const [currentUserId, setCurrentUserId] = useState<string | null>(loadCurrentUserId);
   const [sessionRoleHint, setSessionRoleHint] = useState<UserRole | null>(loadSessionRoleHint);
   const [dbStatus, setDbStatus] = useState<DatabaseStatus>({ mode: 'checking' });
+  const [authStatus, setAuthStatus] = useState<AuthStatus>('checking');
   const [isBootstrapping, setIsBootstrapping] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isSessionLoading, setIsSessionLoading] = useState<boolean>(false);
@@ -318,6 +344,7 @@ export function useExamStore() {
             mysqlEnabledRef.current = false;
             authTokenRef.current = null;
             hasHydratedSessionRef.current = false;
+            setAuthStatus(currentUserIdRef.current ? 'authenticated' : 'unauthenticated');
             setDbStatusIfChanged({
               mode: 'local',
               database: 'aura_exam_browser',
@@ -332,6 +359,7 @@ export function useExamStore() {
             mysqlEnabledRef.current = false;
             authTokenRef.current = null;
             hasHydratedSessionRef.current = false;
+            setAuthStatus(currentUserIdRef.current ? 'authenticated' : 'unauthenticated');
             setDbStatusIfChanged({
               mode: 'local',
               host: health.host,
@@ -344,59 +372,119 @@ export function useExamStore() {
 
           mysqlEnabledRef.current = true;
 
-          // Attempt to hydrate role-scoped session via memory Bearer token or HttpOnly session cookie
+          // Attempt to hydrate role-scoped session via memory Bearer token or HttpOnly session cookie.
+          // Use /api/auth/me first to avoid an unnecessary 401 probe on /api/session/data for anonymous users.
           const isInitialHydration = !hasHydratedSessionRef.current;
+          const hasSessionPresenceHint = Boolean(authTokenRef.current || loadSessionRoleHint() || loadSessionPresenceHint());
           if (isInitialHydration) {
             setIsSessionLoading(true);
           }
           try {
             const token = authTokenRef.current;
-            const sessionResult = await cachedRequest(
-              'api:session:data',
+            const authCheck = await cachedRequest(
+              'api:auth:me',
               async () => {
-                const sessionRes = await apiRequest('/api/session/data', undefined, token);
-                if (!sessionRes) return { status: 0, ok: false as const };
-                if (!sessionRes.ok) return { status: sessionRes.status, ok: false as const };
-                const payload = (await sessionRes.json()) as {
-                  ok: boolean;
-                  userId?: string;
-                  data?: PlatformState;
-                };
-                return {
-                  status: sessionRes.status,
-                  ok: Boolean(payload.ok && payload.data),
-                  userId: payload.userId,
-                  data: payload.data,
-                };
+                const authRes = await apiRequest('/api/auth/me', undefined, token);
+                if (!authRes) return { status: 0, ok: false as const, authenticated: false as const, unavailable: true as const };
+                if (!authRes.ok) {
+                  return { status: authRes.status, ok: false as const, authenticated: false as const, unavailable: true as const };
+                }
+                try {
+                  const payload = (await authRes.json()) as {
+                    ok?: boolean;
+                    authenticated?: boolean;
+                    userId?: string;
+                    role?: UserRole;
+                  };
+                  return {
+                    status: authRes.status,
+                    ok: true as const,
+                    authenticated: Boolean(payload.authenticated && payload.userId),
+                    userId: payload.userId,
+                    role: payload.role,
+                    unavailable: false as const,
+                  };
+                } catch {
+                  return { status: authRes.status, ok: false as const, authenticated: false as const, unavailable: true as const };
+                }
               },
               { ttlMs: 10_000, force, shouldCache: (r) => r.ok },
             );
 
-            if (sessionResult.ok && sessionResult.data) {
-              hasHydratedSessionRef.current = true;
-              const resolvedUserId =
-                sessionResult.userId ?? sessionResult.data.users[0]?.id ?? null;
-              const resolvedUser =
-                sessionResult.data.users.find((u) => u.id === resolvedUserId) ??
-                sessionResult.data.users[0] ??
-                null;
-              updateSessionRoleHint(resolvedUser?.role ?? null);
-              setCurrentUserId(resolvedUserId);
-              setState(sessionResult.data);
-              setDbStatusIfChanged({
-                mode: 'mysql',
-                host: health.host,
-                port: health.port,
-                database: health.database,
-              });
-              return;
-            }
-            if (sessionResult.status === 401 || sessionResult.status === 403) {
+            if (authCheck.ok && authCheck.authenticated) {
+              const sessionResult = await cachedRequest(
+                'api:session:data',
+                async () => {
+                  const sessionRes = await apiRequest('/api/session/data', undefined, token);
+                  if (!sessionRes) return { status: 0, ok: false as const };
+                  if (!sessionRes.ok) return { status: sessionRes.status, ok: false as const };
+                  const payload = (await sessionRes.json()) as {
+                    ok: boolean;
+                    userId?: string;
+                    data?: PlatformState;
+                  };
+                  return {
+                    status: sessionRes.status,
+                    ok: Boolean(payload.ok && payload.data),
+                    userId: payload.userId,
+                    data: payload.data,
+                  };
+                },
+                { ttlMs: 10_000, force, shouldCache: (r) => r.ok },
+              );
+
+              if (sessionResult.ok && sessionResult.data) {
+                hasHydratedSessionRef.current = true;
+                const resolvedUserId =
+                  sessionResult.userId ?? sessionResult.data.users[0]?.id ?? null;
+                const resolvedUser =
+                  sessionResult.data.users.find((u) => u.id === resolvedUserId) ??
+                  sessionResult.data.users[0] ??
+                  null;
+                const resolvedRole = resolvedUser?.role ?? null;
+                writeSessionPresenceHint(true);
+                updateSessionRoleHint(resolvedRole);
+                setCurrentUserId(resolvedUserId);
+                setState(sessionResult.data);
+                setAuthStatus('authenticated');
+                setDbStatusIfChanged({
+                  mode: 'mysql',
+                  host: health.host,
+                  port: health.port,
+                  database: health.database,
+                });
+                return;
+              }
+
+              if (sessionResult.status === 401 || sessionResult.status === 403) {
+                authTokenRef.current = null;
+                hasHydratedSessionRef.current = false;
+                writeSessionPresenceHint(false);
+                updateSessionRoleHint(null);
+                setCurrentUserId(null);
+                invalidateApiCache('api:session:data');
+                invalidateApiCache('api:auth:me');
+                setAuthStatus('unauthenticated');
+              } else if (!sessionResult.ok) {
+                // Authenticated but session data unavailable (network/5xx). Do not auto-logout.
+                setAuthStatus(hasSessionPresenceHint ? 'error' : 'unauthenticated');
+              }
+            } else if (authCheck.ok && !authCheck.authenticated) {
               authTokenRef.current = null;
               hasHydratedSessionRef.current = false;
+              writeSessionPresenceHint(false);
               updateSessionRoleHint(null);
               setCurrentUserId(null);
               invalidateApiCache('api:session:data');
+              invalidateApiCache('api:auth:me');
+              setAuthStatus('unauthenticated');
+            } else if (!authCheck.ok) {
+              // Cannot confirm auth status (network/server error). Avoid false logout.
+              if (hasSessionPresenceHint && currentUserIdRef.current) {
+                setAuthStatus('error');
+              } else {
+                setAuthStatus('unauthenticated');
+              }
             }
           } finally {
             if (isInitialHydration) {
@@ -404,7 +492,7 @@ export function useExamStore() {
             }
           }
 
-          // Unauthenticated in MySQL mode: only load public globalConfig, keep all sensitive arrays empty
+          // Unauthenticated/error fallback in MySQL mode: load public globalConfig only.
           const publicGlobalConfig = await cachedRequest(
             'api:public-config',
             async () => {
@@ -427,16 +515,20 @@ export function useExamStore() {
             { ttlMs: 60_000, force },
           );
 
-          updateSessionRoleHint(null);
-          setCurrentUserId(null);
-          setState({
-            users: [],
-            exams: [],
-            attempts: [],
-            auditLogs: [],
-            userSessions: [],
-            globalConfig: publicGlobalConfig,
-          });
+          if (!authTokenRef.current && !hasHydratedSessionRef.current) {
+            updateSessionRoleHint(null);
+            setCurrentUserId(null);
+            setState({
+              users: [],
+              exams: [],
+              attempts: [],
+              auditLogs: [],
+              userSessions: [],
+              globalConfig: publicGlobalConfig,
+            });
+          } else {
+            setState((prev) => ({ ...prev, globalConfig: publicGlobalConfig }));
+          }
           setDbStatusIfChanged({
             mode: 'mysql',
             host: health.host,
@@ -608,9 +700,12 @@ export function useExamStore() {
         }
 
         authTokenRef.current = payload.token;
+        writeSessionPresenceHint(true);
         invalidateApiCache('api:session:data');
+        invalidateApiCache('api:auth:me');
         updateSessionRoleHint(payload.user.role);
         setCurrentUserId(payload.user.id);
+        setAuthStatus('authenticated');
         setState((prev) => ({
           ...prev,
           users: [payload.user!],
@@ -619,7 +714,9 @@ export function useExamStore() {
         setIsSessionLoading(true);
 
         try {
-          const sessionResult = await cachedRequest(
+          const sessionResult = await cachedRequest<
+            PlatformState | { __unauthorized: true } | null
+          >(
             'api:session:data',
             async () => {
               const sessionRes = await apiRequest('/api/session/data', undefined, payload.token);
@@ -632,13 +729,25 @@ export function useExamStore() {
                   return sessionPayload.data;
                 }
               }
+              if (sessionRes && (sessionRes.status === 401 || sessionRes.status === 403)) {
+                return { __unauthorized: true as const };
+              }
               return null;
             },
-            { ttlMs: 10_000, force: true, shouldCache: (data) => data !== null },
+            { ttlMs: 10_000, force: true, shouldCache: (data) => Boolean(data && !(data as any).__unauthorized) },
           );
-          if (sessionResult) {
+          if (sessionResult && !(sessionResult as any).__unauthorized) {
             hasHydratedSessionRef.current = true;
-            setState(sessionResult);
+            setState(sessionResult as PlatformState);
+            setAuthStatus('authenticated');
+          } else if (sessionResult && (sessionResult as any).__unauthorized) {
+            authTokenRef.current = null;
+            hasHydratedSessionRef.current = false;
+            writeSessionPresenceHint(false);
+            updateSessionRoleHint(null);
+            setCurrentUserId(null);
+            setAuthStatus('unauthenticated');
+            return { ok: false, error: 'Sesi login tidak valid. Silakan coba masuk kembali.' };
           }
         } finally {
           setIsSessionLoading(false);
@@ -754,6 +863,7 @@ export function useExamStore() {
   const logout = useCallback(() => {
     const leavingId = currentUserIdRef.current;
     clearAllApiCache();
+    writeSessionPresenceHint(false);
     updateSessionRoleHint(null);
     if (mysqlEnabledRef.current) {
       void authedApiRequest('/api/auth/logout', { method: 'POST' });
@@ -761,6 +871,7 @@ export function useExamStore() {
       hasHydratedSessionRef.current = false;
       setIsSessionLoading(false);
       setCurrentUserId(null);
+      setAuthStatus('unauthenticated');
       setState((prev) => ({
         users: [],
         exams: [],
@@ -4281,6 +4392,7 @@ export function useExamStore() {
       currentUser,
       sessionRoleHint,
       dbStatus,
+      authStatus,
       isBootstrapping,
       isRefreshing,
       isSessionLoading,
@@ -4341,6 +4453,7 @@ export function useExamStore() {
       currentUser,
       sessionRoleHint,
       dbStatus,
+      authStatus,
       isBootstrapping,
       isRefreshing,
       isSessionLoading,

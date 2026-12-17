@@ -683,7 +683,6 @@ export const LoginView = memo(function LoginView({
                 </li>
               </ol>
             </div>
-           
             )}
           </div>
 

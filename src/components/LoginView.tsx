@@ -18,7 +18,7 @@ import {
   UserCog,
   X,
 } from "lucide-react";
-import loginHeroImg from "../assets/images/Ujian Online.png";
+import loginHeroImg from "../assets/images/Ujian_Online.png";
 import schoolBgWebp from "../assets/school-bg.webp";
 import { DatabaseStatus } from "../store/useExamStore";
 import { GlobalSecurityConfig, UserAccount, UserRole } from "../types";

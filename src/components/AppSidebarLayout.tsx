@@ -25,6 +25,7 @@ import { OptimizedImage } from "./ui/OptimizedImage";
 import { PageTransition } from "./ui/PageTransition";
 import { ViewSkeleton, ViewSkeletonVariant } from "./ui/ViewSkeleton";
 import { MobileBottomNav, MobileBottomNavAccent, MobileBottomNavItem } from "./ui/MobileBottomNav";
+import { lockBodyScroll, unlockBodyScroll } from "../utils/bodyScrollLock";
 
 export interface SidebarSubItem {
   id: string;
@@ -435,13 +436,12 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
     return () => mq.removeEventListener("change", handleMediaChange);
   }, []);
 
-  // Lock main page scroll when mobile drawer is open
+  // Lock main page scroll when mobile drawer is open (ref-counted, shared with modals)
   useEffect(() => {
     if (isDesktop || !mobileOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    lockBodyScroll();
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlockBodyScroll();
     };
   }, [isDesktop, mobileOpen]);
 

@@ -13,9 +13,31 @@
     <link rel="preload" as="image" href="/src/assets/images/Ujian_Online.png" />
     <style>
       /* Critical paint: prevent white flash/edge line before app CSS loads */
-      *, *::before, *::after { box-sizing: border-box; }
-      html, body, #root { margin: 0; padding: 0; border: 0; outline: none; width: 100%; max-width: 100%; min-height: 100dvh; background-color: #f8fafc; overflow-x: clip; scrollbar-gutter: auto; }
-      #root:focus, #root:focus-visible, body:focus, body:focus-visible { outline: none; }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html,
+      body,
+      #root {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        outline: none;
+        width: 100%;
+        max-width: 100%;
+        min-height: 100dvh;
+        background-color: #f8fafc;
+        overflow-x: clip;
+        scrollbar-gutter: auto;
+      }
+      #root:focus,
+      #root:focus-visible,
+      body:focus,
+      body:focus-visible {
+        outline: none;
+      }
     </style>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased">

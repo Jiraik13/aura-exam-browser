@@ -683,7 +683,6 @@ export const LoginView = memo(function LoginView({
                 </li>
               </ol>
             </div>
-            )}
           </div>
 
           <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex justify-end">

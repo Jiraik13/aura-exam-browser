@@ -670,7 +670,7 @@ export const LoginView = memo(function LoginView({
                   })}
                 </div>
 
-                {/* Built-in Security Validation Simulation Triggers */}
+                {/* Built-in Security Validation Simulation Triggers 
                 <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 min-w-0">
                   <span className="text-[11px] text-slate-500">
                     Simulasi uji error:

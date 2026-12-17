@@ -683,14 +683,7 @@ export const LoginView = memo(function LoginView({
                 </li>
               </ol>
             </div>
-            {isLocalDemoMode && (
-              <p className="text-[11px] text-slate-500">
-                Untuk pengujian mode demo, gunakan kata sandi standar{" "}
-                <code className="font-mono font-bold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded">
-                  password123
-                </code>{" "}
-                atau pilih akses cepat peran di halaman login.
-              </p>
+           
             )}
           </div>
 

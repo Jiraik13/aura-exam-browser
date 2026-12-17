@@ -203,9 +203,11 @@ export function renderKatexSafe(
     const html = katex.renderToString(latex, {
       displayMode,
       throwOnError: false,
-      strict: false,
+      strict: 'ignore',
       trust: false,
       output: 'htmlAndMathml',
+      maxSize: 25,
+      maxExpand: 1000,
     });
     return { html, ok: true };
   } catch {

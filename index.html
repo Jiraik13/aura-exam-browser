@@ -13,11 +13,20 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     />
     <link
+      id="aura-fonts-stylesheet"
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       media="print"
-      onload="this.media='all'"
     />
+    <script>
+      (function () {
+        var l = document.getElementById('aura-fonts-stylesheet');
+        if (!l) return;
+        var activate = function () { l.media = 'all'; };
+        if (l.sheet) { activate(); return; }
+        l.addEventListener('load', activate, { once: true });
+      })();
+    </script>
     <noscript>
       <link
         rel="stylesheet"

@@ -47,7 +47,7 @@ interface FieldErrors {
 const REMEMBER_LOGIN_STORAGE_KEY = "aura_remembered_login_v1";
 const GENERIC_AUTH_ERROR =
   "Email atau kata sandi salah. Silakan periksa kembali dan coba lagi.";
-
+{*/
 const DEMO_ROLES: {
   role: UserRole;
   shortTitle: string;
@@ -109,7 +109,7 @@ export const LoginView = memo(function LoginView({
     } catch {
       return false;
     }
-  });
+  }); */}
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -623,7 +623,7 @@ export const LoginView = memo(function LoginView({
               </button>
             </form>
 
-            {/* Demo Quick Access & Error Simulation (Local Testing Mode Only) 
+            {/* Demo Quick Access & Error Simulation (Local Testing Mode Only) */}
             {isLocalDemoMode && (
               <div className="mt-5 pt-4 border-t border-slate-200/80 space-y-3 min-w-0">
                 <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
@@ -703,7 +703,7 @@ export const LoginView = memo(function LoginView({
           </div>
         </main>
       </div>
-*/}
+
       {/* Account Recovery / Forgot Password Modal */}
       <AnimatedModal
         open={isHelpModalOpen}

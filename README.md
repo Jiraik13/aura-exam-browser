@@ -1,20 +1,53 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Aura Exam Browser
 
-# Run and deploy your AI Studio app
+Aura Exam Browser adalah aplikasi berbasis web untuk mendukung pelaksanaan ujian berbasis komputer.
 
-This contains everything you need to run your app locally.
+## Teknologi
 
-View your app in AI Studio: https://ai.studio/apps/5f7581f1-3126-421f-a8da-d29197cf0a5a
+- React
+- Vite
+- TypeScript
+- Node.js
+- Express.js
+- MySQL
 
-## Run Locally
+## Menjalankan Proyek Secara Lokal
 
-**Prerequisites:**  Node.js
+### 1. Persiapan
 
+Pastikan sudah terinstal:
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+- Node.js 20 LTS
+- MySQL / XAMPP
+- Git
+
+### 2. Instalasi Dependencies
+
+```bash
+npm install
+```
+
+### 3. Konfigurasi Environment
+
+Salin `.env.example` menjadi `.env`, kemudian sesuaikan konfigurasi database dan variabel lingkungan lainnya.
+
+Jangan mengunggah file `.env` yang berisi password atau secret ke GitHub.
+
+### 4. Menjalankan Aplikasi
+
+Jalankan perintah sesuai script yang tersedia di `package.json`.
+
+## Database
+
+Buat database MySQL bernama `aura_exam_browser`, kemudian siapkan struktur tabel sesuai file SQL proyek.
+
+## Keamanan
+
+- Gunakan password yang kuat.
+- Jangan menyimpan secret di repository publik.
+- Gunakan HTTPS saat deployment.
+- Pastikan autentikasi dan otorisasi API berjalan dengan benar.
+
+## Status
+
+Dalam tahap pengembangan.

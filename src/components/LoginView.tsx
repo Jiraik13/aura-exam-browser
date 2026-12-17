@@ -44,72 +44,7 @@ interface FieldErrors {
   password?: string;
 }
 
-const REMEMBER_LOGIN_STORAGE_KEY = "aura_remembered_login_v1";
-const GENERIC_AUTH_ERROR =
-  "Email atau kata sandi salah. Silakan periksa kembali dan coba lagi.";
-{*/
-const DEMO_ROLES: {
-  role: UserRole;
-  shortTitle: string;
-  subtitle: string;
-  accent: string;
-  icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  {
-    role: "admin",
-    shortTitle: "Admin",
-    subtitle: "Kelola user & sistem",
-    accent: "border-slate-300 bg-slate-900 text-white hover:bg-slate-800",
-    icon: UserCog,
-  },
-  {
-    role: "guru",
-    shortTitle: "Guru",
-    subtitle: "Bank soal & nilai",
-    accent:
-      "border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100",
-    icon: BookOpen,
-  },
-  {
-    role: "siswa",
-    shortTitle: "Siswa",
-    subtitle: "Ruang ujian CBT",
-    accent: "border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100",
-    icon: GraduationCap,
-  },
-];
 
-export const LoginView = memo(function LoginView({
-  users,
-  activeExamsCount = 0,
-  globalConfig,
-  dbStatus,
-  onLoginWithCredentials,
-  onLoginAsUser,
-}: LoginViewProps) {
-  const isMysqlMode = dbStatus?.mode === "mysql";
-  const isCheckingDb = dbStatus?.mode === "checking";
-  const isLocalDemoMode = dbStatus?.mode === "local" || !dbStatus;
-
-  const [identifier, setIdentifier] = useState(() => {
-    try {
-      const saved = window.localStorage.getItem(REMEMBER_LOGIN_STORAGE_KEY);
-      if (saved) return saved;
-    } catch {
-      // ignore storage failure
-    }
-    return isLocalDemoMode ? "siswa@auraexam.sch.id" : "";
-  });
-  const [password, setPassword] = useState(() =>
-    isLocalDemoMode ? "password123" : "",
-  );
-  const [rememberMe, setRememberMe] = useState(() => {
-    try {
-      return Boolean(window.localStorage.getItem(REMEMBER_LOGIN_STORAGE_KEY));
-    } catch {
-      return false;
-    }
-  }); */}
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);

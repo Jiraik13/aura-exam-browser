@@ -24,7 +24,11 @@ import {
 import { OptimizedImage } from "./ui/OptimizedImage";
 import { PageTransition } from "./ui/PageTransition";
 import { ViewSkeleton, ViewSkeletonVariant } from "./ui/ViewSkeleton";
-import { MobileBottomNav, MobileBottomNavAccent, MobileBottomNavItem } from "./ui/MobileBottomNav";
+import {
+  MobileBottomNav,
+  MobileBottomNavAccent,
+  MobileBottomNavItem,
+} from "./ui/MobileBottomNav";
 import { lockBodyScroll, unlockBodyScroll } from "../utils/bodyScrollLock";
 
 export interface SidebarSubItem {
@@ -339,7 +343,7 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
   skeletonVariant = "dashboard",
   topSlot,
   mobileNavItems,
-  mobileNavAccent = user.role === 'guru' ? 'emerald' : 'indigo',
+  mobileNavAccent = user.role === "guru" ? "emerald" : "indigo",
   mobileNavHidden = false,
   children,
 }: AppSidebarLayoutProps) {
@@ -448,10 +452,10 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
   }, [isDesktop, mobileOpen]);
 
   // Keyboard Escape handler & focus return when mobile drawer closes
- const closeMobileDrawer = useCallback(() => {
-  hamburgerRef.current?.focus();
-  setMobileOpen(false);
-}, []);
+  const closeMobileDrawer = useCallback(() => {
+    hamburgerRef.current?.focus();
+    setMobileOpen(false);
+  }, []);
 
   useEffect(() => {
     if (!mobileOpen || isDesktop) return;
@@ -561,24 +565,23 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
       />
 
       {/* Left Sidebar (Slide-over Drawer on <1024px, Fixed Docked Flex Panel on >=1024px) */}
-     
-<aside
-  id={sidebarId}
-  ref={sidebarRef}
-  role={!isDesktop && mobileOpen ? "dialog" : undefined}
-  aria-modal={!isDesktop && mobileOpen ? true : undefined}
-  aria-label="Sidebar Navigasi Utama"
-  aria-hidden={!isDesktop && !mobileOpen ? true : undefined}
-  inert={!isDesktop && !mobileOpen}
-  className={`fixed inset-y-0 left-0 z-50 h-full bg-white flex flex-col select-none will-change-transform transition-[transform,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:static lg:h-full lg:shrink-0 lg:translate-x-0 lg:border-r lg:border-slate-200 print:hidden ${
-    isCollapsedOnDesktop ? "w-[72px]" : "w-64"
-  } ${
-    mobileOpen
-      ? "translate-x-0 shadow-xl shadow-slate-900/15 border-r border-slate-200"
-      : "-translate-x-[105%] invisible lg:visible lg:shadow-none"
-  }`}
->
 
+      <aside
+        id={sidebarId}
+        ref={sidebarRef}
+        role={!isDesktop && mobileOpen ? "dialog" : undefined}
+        aria-modal={!isDesktop && mobileOpen ? true : undefined}
+        aria-label="Sidebar Navigasi Utama"
+        aria-hidden={!isDesktop && !mobileOpen ? true : undefined}
+        inert={!isDesktop && !mobileOpen}
+        className={`fixed inset-y-0 left-0 z-50 h-full bg-white flex flex-col select-none will-change-transform transition-[transform,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:static lg:h-full lg:shrink-0 lg:translate-x-0 lg:border-r lg:border-slate-200 print:hidden ${
+          isCollapsedOnDesktop ? "w-[72px]" : "w-64"
+        } ${
+          mobileOpen
+            ? "translate-x-0 shadow-xl shadow-slate-900/15 border-r border-slate-200"
+            : "-translate-x-[105%] invisible lg:visible lg:shadow-none"
+        }`}
+      >
         {/* Sidebar Brand Header */}
         <div
           className={`h-16 shrink-0 border-b border-slate-200/80 flex items-center ${
@@ -830,8 +833,8 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
           ref={mainScrollRef}
           className={`flex-1 min-w-0 w-full overflow-y-auto overflow-x-hidden scroll-smooth bg-slate-50 p-4 sm:p-6 lg:p-8 print:p-0 print:bg-white print:overflow-visible ${
             mobileNavItems && mobileNavItems.length > 0 && !mobileNavHidden
-              ? 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-6 lg:pb-8'
-              : ''
+              ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-6 lg:pb-8"
+              : ""
           }`}
         >
           <div className="max-w-7xl w-full min-w-0 mx-auto space-y-6 print:max-w-none print:space-y-4">

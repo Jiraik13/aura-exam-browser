@@ -561,20 +561,24 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
       />
 
       {/* Left Sidebar (Slide-over Drawer on <1024px, Fixed Docked Flex Panel on >=1024px) */}
-      <aside
-        id={sidebarId}
-        role={!isDesktop && mobileOpen ? "dialog" : undefined}
-        aria-modal={!isDesktop && mobileOpen ? true : undefined}
-        aria-label="Sidebar Navigasi Utama"
-        aria-hidden={!isDesktop && !mobileOpen ? true : undefined}
-        className={`fixed inset-y-0 left-0 z-50 h-full bg-white flex flex-col select-none will-change-transform transition-[transform,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:static lg:h-full lg:shrink-0 lg:translate-x-0 lg:border-r lg:border-slate-200 print:hidden ${
-          isCollapsedOnDesktop ? "w-[72px]" : "w-64"
-        } ${
-          mobileOpen
-            ? "translate-x-0 shadow-xl shadow-slate-900/15 border-r border-slate-200"
-            : "-translate-x-[105%] invisible lg:visible lg:shadow-none"
-        }`}
-      >
+     
+<aside
+  id={sidebarId}
+  ref={sidebarRef}
+  role={!isDesktop && mobileOpen ? "dialog" : undefined}
+  aria-modal={!isDesktop && mobileOpen ? true : undefined}
+  aria-label="Sidebar Navigasi Utama"
+  aria-hidden={!isDesktop && !mobileOpen ? true : undefined}
+  inert={!isDesktop && !mobileOpen}
+  className={`fixed inset-y-0 left-0 z-50 h-full bg-white flex flex-col select-none will-change-transform transition-[transform,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:static lg:h-full lg:shrink-0 lg:translate-x-0 lg:border-r lg:border-slate-200 print:hidden ${
+    isCollapsedOnDesktop ? "w-[72px]" : "w-64"
+  } ${
+    mobileOpen
+      ? "translate-x-0 shadow-xl shadow-slate-900/15 border-r border-slate-200"
+      : "-translate-x-[105%] invisible lg:visible lg:shadow-none"
+  }`}
+>
+
         {/* Sidebar Brand Header */}
         <div
           className={`h-16 shrink-0 border-b border-slate-200/80 flex items-center ${

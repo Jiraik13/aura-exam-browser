@@ -446,12 +446,10 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
   }, [isDesktop, mobileOpen]);
 
   // Keyboard Escape handler & focus return when mobile drawer closes
-  const closeMobileDrawer = useCallback(() => {
-    setMobileOpen(false);
-    window.requestAnimationFrame(() => {
-      hamburgerRef.current?.focus();
-    });
-  }, []);
+ const closeMobileDrawer = useCallback(() => {
+  hamburgerRef.current?.focus();
+  setMobileOpen(false);
+}, []);
 
   useEffect(() => {
     if (!mobileOpen || isDesktop) return;

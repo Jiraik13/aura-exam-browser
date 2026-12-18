@@ -26,7 +26,7 @@ import { PageTransition } from "./ui/PageTransition";
 import { ViewSkeleton, ViewSkeletonVariant } from "./ui/ViewSkeleton";
 import { MobileBottomNav, MobileBottomNavAccent, MobileBottomNavItem } from "./ui/MobileBottomNav";
 import { lockBodyScroll, unlockBodyScroll } from "../utils/bodyScrollLock";
-
+const sidebarRef = useRef<HTMLElement | null>(null);
 export interface SidebarSubItem {
   id: string;
   label: string;

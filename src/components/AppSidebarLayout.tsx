@@ -26,7 +26,7 @@ import { PageTransition } from "./ui/PageTransition";
 import { ViewSkeleton, ViewSkeletonVariant } from "./ui/ViewSkeleton";
 import { MobileBottomNav, MobileBottomNavAccent, MobileBottomNavItem } from "./ui/MobileBottomNav";
 import { lockBodyScroll, unlockBodyScroll } from "../utils/bodyScrollLock";
-const sidebarRef = useRef<HTMLElement | null>(null);
+
 export interface SidebarSubItem {
   id: string;
   label: string;
@@ -347,6 +347,8 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
   const hamburgerRef = useRef<HTMLButtonElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const prevPageKeyRef = useRef<string | undefined>(pageKey);
   const [isRouteSwitching, setIsRouteSwitching] = useState(false);
   const roleStyle = ROLE_STYLES[user.role];

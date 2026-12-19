@@ -40,6 +40,7 @@ import {
   saveStructuredQuestionImage,
   UPLOADS_ROOT,
 } from "./media";
+import { registerAIRoutes } from "./ai";
 
 const app = express();
 app.disable("x-powered-by");
@@ -102,6 +103,7 @@ app.use("/api", (req, res, next) => {
   next();
 });
 app.use("/api", trafficMiddleware);
+registerAIRoutes(app);
 app.use((req, res, next) => {
   res.setHeader(
     "Permissions-Policy",

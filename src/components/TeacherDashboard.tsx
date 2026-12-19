@@ -989,7 +989,15 @@ export const TeacherDashboard = memo(function TeacherDashboard({
           <ViewSkeleton fullScreen={false} immediate variant={teacherSkeletonVariant} />
         }
       >
-        {activeTab === 'ai_assistant' && <TeacherAIAssistantPanel />}
+        {activeTab === 'ai_assistant' && (
+          <TeacherAIAssistantPanel
+            exams={exams}
+            currentUser={currentUser}
+            globalConfig={globalConfig}
+            onAddQuestionsBatch={onAddQuestionsBatch}
+            onShowToast={showToast}
+          />
+        )}
 
         {activeTab === 'exams' && editingExam && (
           <TeacherQuestionBankEditor

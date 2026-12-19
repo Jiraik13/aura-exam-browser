@@ -16,7 +16,8 @@ import {
   Trash2,
   Wand2,
 } from 'lucide-react';
-import { QuestionType } from '../../types';
+import { Exam, GlobalSecurityConfig, Question, QuestionType, UserAccount } from '../../types';
+import { isExamManageableByUser } from '../../utils/classAccess';
 
 type AIFeatureKey = 'generate' | 'mcq' | 'hots' | 'document' | 'review' | 'explanation';
 
@@ -40,6 +41,14 @@ type AIStatusResponse = {
   maxQuestions?: number;
   message?: string;
 };
+
+interface TeacherAIAssistantPanelProps {
+  exams: Exam[];
+  currentUser: UserAccount;
+  globalConfig: GlobalSecurityConfig;
+  onAddQuestionsBatch: (examId: string, questions: Omit<Question, 'id'>[], sourceLabel?: string) => Promise<void>;
+  onShowToast: (msg: string) => void;
+}
 
 const FEATURE_CARDS: Array<{
   key: AIFeatureKey;
@@ -91,13 +100,52 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
-    const msg = (data && typeof data.error === 'string' && data.error) || `Permintaan gagal (${resp.status})`;
+    const msg = (data && typeof (data as any).error === 'string' && (data as any).error) || `Permintaan gagal (${resp.status})`;
     throw new Error(msg);
   }
   return data as T;
 }
 
-export const TeacherAIAssistantPanel: React.FC = () => {
+function normalizeDraftForSave(draft: GeneratedQuestionDraft): Omit<Question, 'id'> {
+  const type = draft.type;
+  let options = Array.isArray(draft.options) ? draft.options.map((o) => String(o).trim()).filter(Boolean) : [];
+  let correctAnswer = String(draft.correctAnswer || '').trim();
+  if (type === 'true-false') {
+    options = ['Benar', 'Salah'];
+    correctAnswer = correctAnswer.toLowerCase() === 'salah' ? 'Salah' : 'Benar';
+  } else if (type === 'essay') {
+    options = [];
+    if (!correctAnswer) correctAnswer = 'Jawaban dinilai berdasarkan rubrik guru.';
+  } else {
+    options = options.slice(0, 6);
+    if (options.length < 2) throw new Error('Setiap soal pilihan harus memiliki minimal 2 opsi.');
+    if (type === 'multiple-choice') {
+      if (!options.includes(correctAnswer)) correctAnswer = options[0];
+    } else {
+      const parts = correctAnswer.split('||').map((p) => p.trim()).filter(Boolean);
+      const valid = parts.filter((p) => options.includes(p));
+      if (valid.length === 0) throw new Error('Kunci jawaban PG kompleks harus cocok dengan opsi.');
+      correctAnswer = valid.join(' || ');
+    }
+  }
+  return {
+    type,
+    text: String(draft.text || '').trim(),
+    options,
+    optionImages: options.length > 0 ? options.map(() => null) : [],
+    correctAnswer,
+    points: Math.max(1, Number(draft.points || 10)),
+    explanation: String(draft.explanation || '').trim(),
+  };
+}
+
+export const TeacherAIAssistantPanel: React.FC<TeacherAIAssistantPanelProps> = ({
+  exams,
+  currentUser,
+  globalConfig,
+  onAddQuestionsBatch,
+  onShowToast,
+}) => {
   const [activeFeature, setActiveFeature] = useState<AIFeatureKey>('generate');
   const [subject, setSubject] = useState('');
   const [classLevel, setClassLevel] = useState('');
@@ -109,11 +157,24 @@ export const TeacherAIAssistantPanel: React.FC = () => {
   const [bloomLevel, setBloomLevel] = useState('Campuran');
   const [extraInstruction, setExtraInstruction] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(null);
   const [drafts, setDrafts] = useState<GeneratedQuestionDraft[]>([]);
   const [selectedExamTarget, setSelectedExamTarget] = useState('');
   const [aiStatus, setAiStatus] = useState<AIStatusResponse | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);
+
+  const manageableExams = useMemo(() => {
+    return exams
+      .filter((exam) => isExamManageableByUser(exam, currentUser, globalConfig))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [exams, currentUser, globalConfig]);
+
+  useEffect(() => {
+    if (!selectedExamTarget && manageableExams.length > 0) {
+      setSelectedExamTarget(manageableExams[0].id);
+    }
+  }, [manageableExams, selectedExamTarget]);
 
   useEffect(() => {
     let mounted = true;
@@ -141,21 +202,14 @@ export const TeacherAIAssistantPanel: React.FC = () => {
       setStatusMessage({ type: 'error', text: aiStatus?.message || 'AI belum dikonfigurasi di server.' });
       return;
     }
-
     setIsGenerating(true);
     try {
-      const data = await apiJson<{ ok: boolean; questions: Array<Partial<GeneratedQuestionDraft>>; model?: string; provider?: string }>('/api/ai/generate-questions', {
+      const data = await apiJson<{ ok: boolean; questions: Array<Partial<GeneratedQuestionDraft>> }>('/api/ai/generate-questions', {
         method: 'POST',
         body: JSON.stringify({
-          subject,
-          classLevel,
-          topic,
-          learningObjective,
+          subject, classLevel, topic, learningObjective,
           questionCount: Math.min(maxQuestions, Math.max(1, questionCount)),
-          questionType,
-          difficulty,
-          bloomLevel,
-          extraInstruction,
+          questionType, difficulty, bloomLevel, extraInstruction,
         }),
       });
       const next = (Array.isArray(data.questions) ? data.questions : []).map((q) => ({
@@ -184,11 +238,29 @@ export const TeacherAIAssistantPanel: React.FC = () => {
   };
   const removeDraft = (id: string) => setDrafts((prev) => prev.filter((item) => item.id !== id));
 
-  const handleSaveToBank = () => {
+  const handleSaveToBank = async () => {
+    setStatusMessage(null);
     if (drafts.length === 0) { setStatusMessage({ type: 'error', text: 'Belum ada hasil soal untuk disimpan.' }); return; }
-    if (selectedCount === 0) { setStatusMessage({ type: 'error', text: 'Pilih minimal satu soal yang akan disimpan.' }); return; }
-    if (!selectedExamTarget.trim()) { setStatusMessage({ type: 'error', text: 'Pilih paket ujian/bank soal tujuan terlebih dahulu (integrasi penyimpanan tahap berikutnya).' }); return; }
-    setStatusMessage({ type: 'info', text: `Siap disimpan: ${selectedCount} soal ke paket tujuan. Integrasi simpan ke Bank Soal existing akan diaktifkan pada tahap terakhir.` });
+    const selected = drafts.filter((d) => d.selected);
+    if (selected.length === 0) { setStatusMessage({ type: 'error', text: 'Pilih minimal satu soal yang akan disimpan.' }); return; }
+    if (!selectedExamTarget) { setStatusMessage({ type: 'error', text: 'Pilih paket ujian tujuan terlebih dahulu.' }); return; }
+    const target = manageableExams.find((e) => e.id === selectedExamTarget);
+    if (!target) { setStatusMessage({ type: 'error', text: 'Paket ujian tujuan tidak valid atau tidak dapat diakses.' }); return; }
+
+    try {
+      setIsSaving(true);
+      const payloads = selected.map(normalizeDraftForSave);
+      const invalid = payloads.find((p) => !p.text.trim());
+      if (invalid) throw new Error('Ada soal kosong. Lengkapi teks soal sebelum menyimpan.');
+      await onAddQuestionsBatch(target.id, payloads, `AI Assistant (${selected.length} soal)`);
+      setStatusMessage({ type: 'success', text: `${selected.length} soal berhasil disimpan ke "${target.title}".` });
+      onShowToast(`${selected.length} soal AI disimpan ke ${target.title}`);
+      setDrafts((prev) => prev.filter((d) => !d.selected));
+    } catch (err) {
+      setStatusMessage({ type: 'error', text: err instanceof Error ? err.message : 'Gagal menyimpan soal ke Bank Soal.' });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -307,11 +379,23 @@ export const TeacherAIAssistantPanel: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3 items-end">
               <label className="block">
                 <span className="text-xs font-semibold text-slate-700">Target Paket Ujian / Bank Soal</span>
-                <input value={selectedExamTarget} onChange={(e) => setSelectedExamTarget(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm bg-white outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-300" placeholder="Tahap integrasi simpan: pilih paket ujian tujuan" />
-                <p className="mt-1 text-[11px] text-slate-500">Tahap berikutnya: pilih paket ujian existing dan simpan lewat endpoint batch existing.</p>
+                <div className="relative mt-1">
+                  <select value={selectedExamTarget} onChange={(e) => setSelectedExamTarget(e.target.value)} className="w-full appearance-none rounded-xl border border-slate-200 px-3 py-2.5 pr-9 text-sm bg-white outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-300" disabled={manageableExams.length === 0}>
+                    {manageableExams.length === 0 ? (
+                      <option value="">Belum ada paket ujian yang dapat dikelola</option>
+                    ) : (
+                      manageableExams.map((exam) => (
+                        <option key={exam.id} value={exam.id}>{exam.title} — {exam.subject}</option>
+                      ))
+                    )}
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">Soal yang dipilih akan disimpan ke paket ujian existing lewat mekanisme batch Bank Soal.</p>
               </label>
-              <button type="button" onClick={handleSaveToBank} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800 transition-colors">
-                <Save className="w-4 h-4" /> Simpan ke Bank Soal
+              <button type="button" onClick={handleSaveToBank} disabled={isSaving} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800 disabled:opacity-60 transition-colors">
+                {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                {isSaving ? 'Menyimpan...' : 'Simpan ke Bank Soal'}
               </button>
             </div>
           </div>
@@ -366,7 +450,7 @@ export const TeacherAIAssistantPanel: React.FC = () => {
 
           <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-[11px] text-slate-600 flex gap-2">
             <Settings2 className="w-3.5 h-3.5 mt-0.5 shrink-0 text-slate-500" />
-            <p>API key disimpan di server (env). Frontend hanya memanggil endpoint `/api/ai/*`. Hasil tetap harus direview guru sebelum disimpan.</p>
+            <p>API key disimpan di server (env). Frontend hanya memanggil endpoint `/api/ai/*`. Simpan ke Bank Soal menggunakan endpoint batch existing dan tetap memerlukan review guru.</p>
           </div>
         </div>
       </section>

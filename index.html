@@ -5,8 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Aura Exam Browser — Secure Assessment Platform</title>
     <!-- Fonts: non-render-blocking load (prevents third-party SPOF on first paint). -->
-    <!-- Ganti <script>...</script> inline -->
-    <script src="/public/js/init.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      id="aura-fonts-stylesheet"
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      media="print"
+    />
+    <script src="/init-fonts.js" defer></script>
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      />
+    </noscript>
     <style>
       /* Critical paint: prevent white flash/edge line before app CSS loads */
       *,
@@ -39,114 +52,19 @@
   <body class="bg-slate-50 text-slate-900 antialiased">
     <div id="root">
       <!-- Static initial shell (deterministic first delivery; replaced by React on mount) -->
-      <div
-        id="app-initial-shell"
-        style="
-          min-height: 100dvh;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 24px;
-          background: #f8fafc;
-          color: #0f172a;
-          font-family:
-            &quot;Plus Jakarta Sans&quot;,
-            -apple-system,
-            BlinkMacSystemFont,
-            &quot;Segoe UI&quot;,
-            sans-serif;
-        "
-      >
-        <div
-          style="
-            width: min(100%, 420px);
-            border: 1px solid #e2e8f0;
-            border-radius: 16px;
-            background: #ffffff;
-            padding: 28px 24px;
-            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-            text-align: center;
-          "
-        >
-          <div
-            style="
-              width: 44px;
-              height: 44px;
-              margin: 0 auto 14px;
-              border-radius: 12px;
-              background: #4f46e5;
-              color: #fff;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              font-weight: 800;
-              font-size: 18px;
-            "
-          >
-            A
-          </div>
-          <p
-            style="
-              margin: 0;
-              font-size: 14px;
-              font-weight: 700;
-              letter-spacing: -0.01em;
-              color: #0f172a;
-            "
-          >
-            Aura Exam Browser
-          </p>
-          <p
-            style="
-              margin: 6px 0 0;
-              font-size: 12px;
-              color: #64748b;
-              line-height: 1.6;
-            "
-          >
-            Memuat aplikasi ujian...
-          </p>
-          <div
-            style="
-              margin: 18px auto 0;
-              width: 160px;
-              height: 6px;
-              border-radius: 999px;
-              background: #e2e8f0;
-              overflow: hidden;
-            "
-          >
-            <div
-              style="
-                width: 45%;
-                height: 100%;
-                border-radius: 999px;
-                background: #6366f1;
-              "
-            ></div>
+      <div id="app-initial-shell" style="min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:#f8fafc;color:#0f172a;font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+        <div style="width:min(100%,420px);border:1px solid #e2e8f0;border-radius:16px;background:#ffffff;padding:28px 24px;box-shadow:0 1px 2px rgba(15,23,42,.04);text-align:center;">
+          <div style="width:44px;height:44px;margin:0 auto 14px;border-radius:12px;background:#4f46e5;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;">A</div>
+          <p style="margin:0;font-size:14px;font-weight:700;letter-spacing:-0.01em;color:#0f172a;">Aura Exam Browser</p>
+          <p style="margin:6px 0 0;font-size:12px;color:#64748b;line-height:1.6;">Memuat aplikasi ujian...</p>
+          <div style="margin:18px auto 0;width:160px;height:6px;border-radius:999px;background:#e2e8f0;overflow:hidden;">
+            <div style="width:45%;height:100%;border-radius:999px;background:#6366f1;"></div>
           </div>
         </div>
       </div>
       <noscript>
-        <div
-          style="
-            max-width: 520px;
-            margin: 16px auto;
-            padding: 12px 14px;
-            border: 1px solid #fecaca;
-            background: #fff1f2;
-            color: #9f1239;
-            border-radius: 10px;
-            font-family:
-              system-ui,
-              -apple-system,
-              sans-serif;
-            font-size: 13px;
-            line-height: 1.5;
-          "
-        >
-          JavaScript diperlukan untuk menjalankan Aura Exam Browser. Aktifkan
-          JavaScript lalu muat ulang halaman.
+        <div style="max-width:520px;margin:16px auto;padding:12px 14px;border:1px solid #fecaca;background:#fff1f2;color:#9f1239;border-radius:10px;font-family:system-ui,-apple-system,sans-serif;font-size:13px;line-height:1.5;">
+          JavaScript diperlukan untuk menjalankan Aura Exam Browser. Aktifkan JavaScript lalu muat ulang halaman.
         </div>
       </noscript>
     </div>

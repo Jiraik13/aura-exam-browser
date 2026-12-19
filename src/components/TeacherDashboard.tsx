@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   Plus,
   ShieldAlert,
+  Sparkles,
   UserCog,
   X,
 } from 'lucide-react';
@@ -53,11 +54,14 @@ const loadTeacherAnalyticsPanel = () =>
   }));
 const loadProfilePage = () =>
   import('./ProfilePage').then((m) => ({ default: m.ProfilePage }));
+const loadTeacherAIAssistantPanel = () =>
+  import('./teacher/TeacherAIAssistantPanel').then((m) => ({ default: m.TeacherAIAssistantPanel }));
 
 const TeacherQuestionBankEditor = lazy(loadTeacherQuestionBankEditor);
 const TeacherProctoringPanel = lazy(loadTeacherProctoringPanel);
 const TeacherAnalyticsPanel = lazy(loadTeacherAnalyticsPanel);
 const ProfilePage = lazy(loadProfilePage);
+const TeacherAIAssistantPanel = lazy(loadTeacherAIAssistantPanel);
 
 interface TeacherDashboardProps {
   currentUser: UserAccount;
@@ -149,6 +153,7 @@ interface TeacherDashboardProps {
 type TeacherTab =
   | 'overview'
   | 'exams'
+  | 'ai_assistant'
   | 'proctoring'
   | 'score_recap'
   | 'question_analysis'
@@ -191,7 +196,7 @@ export const TeacherDashboard = memo(function TeacherDashboard({
   const guruNavKey = `aura_guru_tab_${currentUser.id}`;
   const guruSubKey = `aura_guru_sub_${currentUser.id}`;
   const VALID_TEACHER_TABS: TeacherTab[] = useMemo(
-    () => ['overview', 'exams', 'proctoring', 'score_recap', 'question_analysis', 'profile'],
+    () => ['overview', 'exams', 'ai_assistant', 'proctoring', 'score_recap', 'question_analysis', 'profile'],
     [],
   );
 
@@ -201,6 +206,7 @@ export const TeacherDashboard = memo(function TeacherDashboard({
     if (
       urlTab === 'overview' ||
       urlTab === 'exams' ||
+      urlTab === 'ai_assistant' ||
       urlTab === 'proctoring' ||
       urlTab === 'score_recap' ||
       urlTab === 'question_analysis' ||
@@ -213,6 +219,7 @@ export const TeacherDashboard = memo(function TeacherDashboard({
       if (saved === 'analytics') return 'score_recap';
       return saved === 'overview' ||
         saved === 'exams' ||
+        saved === 'ai_assistant' ||
         saved === 'proctoring' ||
         saved === 'score_recap' ||
         saved === 'question_analysis' ||
@@ -246,6 +253,7 @@ export const TeacherDashboard = memo(function TeacherDashboard({
       void loadTeacherQuestionBankEditor();
       void loadTeacherProctoringPanel();
       void loadTeacherAnalyticsPanel();
+      void loadTeacherAIAssistantPanel();
       void import('./teacher/TeacherScoreRecapPage');
       void import('./teacher/TeacherQuestionAnalysisPage');
       void loadProfilePage();
@@ -465,6 +473,7 @@ export const TeacherDashboard = memo(function TeacherDashboard({
           : examFilter === 'others'
             ? 'Guru Lain'
             : 'Semua Paket Ujian',
+      ai_assistant: 'AI Assistant',
       proctoring: 'Monitoring Peserta',
       score_recap: 'Rekap Nilai',
       question_analysis: 'Analisis Soal',
@@ -477,6 +486,7 @@ export const TeacherDashboard = memo(function TeacherDashboard({
     () => ({
       overview: 'Utama',
       exams: 'Akademik / Bank Soal',
+      ai_assistant: 'Akademik / Bank Soal',
       proctoring: 'Monitoring & Nilai',
       score_recap: 'Monitoring & Nilai',
       question_analysis: 'Monitoring & Nilai',
@@ -584,6 +594,18 @@ export const TeacherDashboard = memo(function TeacherDashboard({
                 : []),
             ],
           },
+          {
+            id: 'ai_assistant',
+            label: 'AI Assistant',
+            icon: Sparkles,
+            active: activeTab === 'ai_assistant',
+            badge: 'Baru',
+            badgeTone: 'blue',
+            onSelect: () => {
+              setActiveTab('ai_assistant');
+              setEditingExamId(null);
+            },
+          },
         ],
       },
       {
@@ -679,6 +701,18 @@ export const TeacherDashboard = memo(function TeacherDashboard({
         icon: BookOpen,
         onSelect: () => {
           setActiveTab('exams');
+          setEditingExamId(null);
+        },
+      },
+      {
+        id: 't-nav-ai-assistant',
+        label: 'AI Assistant',
+        description: 'Generate, analisis, dan pembahasan soal dengan AI',
+        category: 'Akademik',
+        keywords: 'ai assistant generate soal hots analisis pembahasan otomatis',
+        icon: Sparkles,
+        onSelect: () => {
+          setActiveTab('ai_assistant');
           setEditingExamId(null);
         },
       },
@@ -793,6 +827,8 @@ export const TeacherDashboard = memo(function TeacherDashboard({
       ? 'dashboard'
       : activeTab === 'profile'
         ? 'form'
+        : activeTab === 'ai_assistant'
+          ? 'cards'
         : activeTab === 'exams' && !editingExam
           ? 'cards'
           : activeTab === 'exams' && editingExam
@@ -953,6 +989,8 @@ export const TeacherDashboard = memo(function TeacherDashboard({
           <ViewSkeleton fullScreen={false} immediate variant={teacherSkeletonVariant} />
         }
       >
+        {activeTab === 'ai_assistant' && <TeacherAIAssistantPanel />}
+
         {activeTab === 'exams' && editingExam && (
           <TeacherQuestionBankEditor
             currentUserId={currentUser.id}

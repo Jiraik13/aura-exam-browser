@@ -686,6 +686,9 @@ export const AppHeader = memo(function AppHeader({
                 }`}
               />
               <input
+                id="quick-search-input"
+                name="quickSearch"
+                autoComplete="off"
                 ref={searchInputRef}
                 type="text"
                 value={searchQuery}
@@ -693,6 +696,7 @@ export const AppHeader = memo(function AppHeader({
                 placeholder="Cari menu, paket ujian, atau pengguna..."
                 className="flex-1 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 outline-none"
               />
+
               <button
                 type="button"
                 onClick={() => setSearchOpen(false)}

@@ -52,10 +52,27 @@ app.use("/api/admin/restore", express.json({ limit: "15mb" }));
 app.use("/api/media/questions/upload", express.json({ limit: "900kb" }));
 app.use(express.json({ limit: "512kb" }));
 
-// Mengaktifkan HTTP Security Headers
 app.use(
   helmet({
-    contentSecurityPolicy: false,
+    contentSecurityPolicy: {
+      reportOnly: true,
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        scriptAttr: ["'none'"],
+        styleSrc: ["'self'"],
+        fontSrc: ["'self'"],
+        imgSrc: ["'self'", "data:", "blob:", "https:"],
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+
+        // Upgrade HTTP requests to HTTPS
+        upgradeInsecureRequests: [],
+      },
+    },
   }),
 );
 // Serve structured question media files with long browser cache for 400+ concurrent students

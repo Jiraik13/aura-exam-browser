@@ -1,4 +1,8 @@
 import React, { memo, useEffect, useRef, useState } from "react";
+const GENERIC_AUTH_ERROR =
+  "Login gagal. Periksa kembali username dan password Anda.";
+
+const REMEMBER_LOGIN_STORAGE_KEY = "remember_login";
 import { AnimatePresence, motion } from "motion/react";
 import {
   AlertCircle,
@@ -618,7 +622,6 @@ export const LoginView = memo(function LoginView({
                 )}
               </button>
             </form>
-          
           </div>
         </main>
       </div>

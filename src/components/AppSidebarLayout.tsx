@@ -452,8 +452,18 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
   }, [isDesktop, mobileOpen]);
 
   // Keyboard Escape handler & focus return when mobile drawer closes
+  const isHiddenMobileDrawer = !isDesktop && !mobileOpen;
+
   const closeMobileDrawer = useCallback(() => {
-    hamburgerRef.current?.focus();
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && sidebarRef.current?.contains(active)) {
+      active.blur();
+    }
+
+    if (hamburgerRef.current?.isConnected) {
+      hamburgerRef.current.focus();
+    }
+
     setMobileOpen(false);
   }, []);
 
@@ -483,30 +493,35 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
       [itemId]: !prev[itemId],
     }));
   }, []);
-
   const handleSelectItem = useCallback(
     (item: SidebarItem) => {
-      item.onSelect();
-      if (item.subItems && item.subItems.length > 0 && !desktopCollapsed) {
-        setOpenAccordions((prev) => ({ ...prev, [item.id]: true }));
-      }
+      // Pindahkan fokus sebelum navigasi halaman
       if (!isDesktop) {
-        setMobileOpen(false);
+        closeMobileDrawer();
+      }
+
+      item.onSelect();
+
+      if (item.subItems && item.subItems.length > 0 && !desktopCollapsed) {
+        setOpenAccordions((prev) => ({
+          ...prev,
+          [item.id]: true,
+        }));
       }
     },
-    [desktopCollapsed, isDesktop],
+    [desktopCollapsed, isDesktop, closeMobileDrawer],
   );
-
   const handleSelectSubItem = useCallback(
     (sub: SidebarSubItem) => {
-      sub.onSelect();
+      // Kembalikan fokus ke hamburger sebelum navigasi
       if (!isDesktop) {
-        setMobileOpen(false);
+        closeMobileDrawer();
       }
-    },
-    [isDesktop],
-  );
 
+      sub.onSelect();
+    },
+    [isDesktop, closeMobileDrawer],
+  );
   const handleToggleDesktopCollapse = useCallback(() => {
     setDesktopCollapsed((prev) => !prev);
   }, []);
@@ -514,19 +529,20 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
   const handleOpenMobileDrawer = useCallback(() => {
     setMobileOpen(true);
   }, []);
-
   const handleOpenProfileFromFooter = useCallback(() => {
-    onOpenProfile?.();
-    if (!isDesktop) setMobileOpen(false);
-  }, [isDesktop, onOpenProfile]);
+    if (!isDesktop) {
+      closeMobileDrawer();
+    }
 
+    onOpenProfile?.();
+  }, [isDesktop, onOpenProfile, closeMobileDrawer]);
   // Smoothly reset <main> scroll position to top and pulse slim topbar progress on menu switch
   useEffect(() => {
     if (!pageKey || prevPageKeyRef.current === pageKey) return;
     prevPageKeyRef.current = pageKey;
 
-    if (!isDesktop) {
-      setMobileOpen(false);
+    if (!isDesktop && mobileOpen) {
+      closeMobileDrawer();
     }
 
     if (mainScrollRef.current) {
@@ -545,8 +561,7 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
       setIsRouteSwitching(false);
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [pageKey, isDesktop]);
-
+  }, [pageKey, isDesktop, mobileOpen, closeMobileDrawer]);
   const isCollapsedOnDesktop = isDesktop && desktopCollapsed;
   const isActiveDarkRole = false;
   const showTopProgress = Boolean(isPageLoading || isRouteSwitching);

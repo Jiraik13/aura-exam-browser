@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Exam, GlobalSecurityConfig, Question, QuestionType, UserAccount } from '../../types';
 import { isExamManageableByUser } from '../../utils/classAccess';
+import { AnimatedDropdown } from '../ui/AnimatedDropdown';
 
 type AIFeatureKey = 'generate' | 'mcq' | 'hots' | 'document' | 'review' | 'explanation';
 
@@ -375,25 +376,39 @@ export const TeacherAIAssistantPanel: React.FC<TeacherAIAssistantPanelProps> = (
             </div>
           )}
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 mb-4">
-            <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3 items-end">
-              <label className="block">
-                <span className="text-xs font-semibold text-slate-700">Target Paket Ujian / Bank Soal</span>
-                <div className="relative mt-1">
-                  <select value={selectedExamTarget} onChange={(e) => setSelectedExamTarget(e.target.value)} className="w-full appearance-none rounded-xl border border-slate-200 px-3 py-2.5 pr-9 text-sm bg-white outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-300" disabled={manageableExams.length === 0}>
-                    {manageableExams.length === 0 ? (
-                      <option value="">Belum ada paket ujian yang dapat dikelola</option>
-                    ) : (
-                      manageableExams.map((exam) => (
-                        <option key={exam.id} value={exam.id}>{exam.title} — {exam.subject}</option>
-                      ))
-                    )}
-                  </select>
-                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 mb-4">
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto] gap-4 lg:items-end">
+              <div className="min-w-0">
+                <label htmlFor="ai-target-exam" className="block text-xs font-semibold text-slate-700">
+                  Target Paket Ujian / Bank Soal
+                </label>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  Pilih paket tujuan. Soal terpilih akan disimpan lewat mekanisme batch Bank Soal existing.
+                </p>
+                <div id="ai-target-exam" className="mt-2">
+                  <AnimatedDropdown
+                    value={selectedExamTarget}
+                    options={manageableExams.map((exam) => ({
+                      value: exam.id,
+                      label: exam.title,
+                      description: exam.subject,
+                    }))}
+                    onChange={setSelectedExamTarget}
+                    placeholder={manageableExams.length === 0 ? 'Belum ada paket ujian yang dapat dikelola' : 'Pilih paket ujian tujuan'}
+                    ariaLabel="Target Paket Ujian / Bank Soal"
+                    disabled={manageableExams.length === 0}
+                    fullWidth
+                    buttonClassName="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-sm font-medium text-slate-800"
+                    menuClassName="max-w-[calc(100vw-3rem)]"
+                  />
                 </div>
-                <p className="mt-1 text-[11px] text-slate-500">Soal yang dipilih akan disimpan ke paket ujian existing lewat mekanisme batch Bank Soal.</p>
-              </label>
-              <button type="button" onClick={handleSaveToBank} disabled={isSaving} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800 disabled:opacity-60 transition-colors">
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveToBank}
+                disabled={isSaving || manageableExams.length === 0}
+                className="inline-flex min-h-[44px] w-full lg:w-auto items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+              >
                 {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                 {isSaving ? 'Menyimpan...' : 'Simpan ke Bank Soal'}
               </button>

@@ -68,9 +68,6 @@ app.use(
         baseUri: ["'self'"],
         formAction: ["'self'"],
         frameAncestors: ["'none'"],
-
-        // Upgrade HTTP requests to HTTPS
-        upgradeInsecureRequests: [],
       },
     },
   }),

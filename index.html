@@ -5,22 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Aura Exam Browser — Secure Assessment Platform</title>
     <!-- Fonts: non-render-blocking load (prevents third-party SPOF on first paint). -->
-
-    <script>
-      (function () {
-        var l = document.getElementById("aura-fonts-stylesheet");
-        if (!l) return;
-        var activate = function () {
-          l.media = "all";
-        };
-        if (l.sheet) {
-          activate();
-          return;
-        }
-        l.addEventListener("load", activate, { once: true });
-      })();
-    </script>
-
+    <!-- Ganti <script>...</script> inline -->
+    <script src="/js/init.js"></script>
     <style>
       /* Critical paint: prevent white flash/edge line before app CSS loads */
       *,

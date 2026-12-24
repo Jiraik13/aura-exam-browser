@@ -62,7 +62,7 @@ app.use(
         scriptSrc: ["'self'"],
         scriptSrcAttr: ["'none'"],
         styleSrc: ["'self'"],
-        fontSrc: ["'self'"],
+        fontSrc: ["'self'", "data:"],
         imgSrc: ["'self'", "data:", "blob:", "https:"],
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
@@ -99,7 +99,6 @@ app.use("/api", (req, res, next) => {
   }
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Permissions-Policy", "camera=(self), fullscreen=(self)");
   next();
 });
 app.use("/api", trafficMiddleware);

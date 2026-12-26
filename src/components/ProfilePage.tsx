@@ -1,5 +1,5 @@
-import React, { memo, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import React, { memo, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   AlertCircle,
   BadgeCheck,
@@ -19,11 +19,17 @@ import {
   Trash2,
   User as UserIcon,
   X,
-} from 'lucide-react';
-import { UserAccount } from '../types';
-import { getTeacherSubjects, normalizeSubjectName } from '../utils/examSchedule';
-import { formatBytesCompact, processAvatarImageFile } from '../utils/questionImage';
-import { OptimizedImage } from './ui/OptimizedImage';
+} from "lucide-react";
+import { UserAccount } from "../types";
+import {
+  getTeacherSubjects,
+  normalizeSubjectName,
+} from "../utils/examSchedule";
+import {
+  formatBytesCompact,
+  processAvatarImageFile,
+} from "../utils/questionImage";
+import { OptimizedImage } from "./ui/OptimizedImage";
 
 interface ProfilePageProps {
   user: UserAccount;
@@ -34,7 +40,9 @@ interface ProfilePageProps {
   }) => Promise<{ ok: true; user: UserAccount } | { ok: false; error: string }>;
   onUpdateTeacherSubjects?: (
     additionalSubjects: string[],
-  ) => Promise<{ ok: true; additionalSubjects: string[] } | { ok: false; error: string }>;
+  ) => Promise<
+    { ok: true; additionalSubjects: string[] } | { ok: false; error: string }
+  >;
   onUploadAvatar: (
     compressedDataUrl: string,
   ) => Promise<{ ok: true; url: string } | { ok: false; error: string }>;
@@ -47,23 +55,20 @@ interface ProfilePageProps {
 }
 
 function getInitials(name: string): string {
-  const parts = name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length === 0) return 'U';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 function formatDateId(iso?: string): string {
-  if (!iso) return '-';
+  if (!iso) return "-";
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '-';
-  return d.toLocaleDateString('id-ID', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
   });
 }
 
@@ -82,35 +87,35 @@ export const ProfilePage = memo(function ProfilePage({
   const [email, setEmail] = useState(user.email);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileNotice, setProfileNotice] = useState<{
-    type: 'success' | 'error';
+    type: "success" | "error";
     text: string;
   } | null>(null);
 
   // Teacher additional subjects state
-  const [newSubjectInput, setNewSubjectInput] = useState('');
+  const [newSubjectInput, setNewSubjectInput] = useState("");
   const [subjectsSaving, setSubjectsSaving] = useState(false);
   const [subjectsNotice, setSubjectsNotice] = useState<{
-    type: 'success' | 'error';
+    type: "success" | "error";
     text: string;
   } | null>(null);
 
   // Avatar state
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarNotice, setAvatarNotice] = useState<{
-    type: 'success' | 'error';
+    type: "success" | "error";
     text: string;
   } | null>(null);
 
   // Password form state
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showCurrentPass, setShowCurrentPass] = useState(false);
   const [showNewPass, setShowNewPass] = useState(false);
   const [showConfirmPass, setShowConfirmPass] = useState(false);
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordNotice, setPasswordNotice] = useState<{
-    type: 'success' | 'error';
+    type: "success" | "error";
     text: string;
   } | null>(null);
 
@@ -123,26 +128,31 @@ export const ProfilePage = memo(function ProfilePage({
 
   const derivedUsername =
     user.username?.trim() ||
-    (user.email.includes('@') ? user.email.split('@')[0] : user.identifier.toLowerCase());
+    (user.email.includes("@")
+      ? user.email.split("@")[0]
+      : user.identifier.toLowerCase());
 
-  const isAdmin = user.role === 'admin';
-  const roleLabel = isAdmin ? 'Administrator' : 'Guru / Pengawas';
+  const isAdmin = user.role === "admin";
+  const roleLabel = isAdmin ? "Administrator" : "Guru / Pengawas";
   const roleBadgeClass = isAdmin
-    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-    : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+    : "bg-emerald-50 text-emerald-700 border-emerald-200";
   const accentBtnClass = isAdmin
-    ? 'bg-slate-900 hover:bg-slate-800'
-    : 'bg-emerald-700 hover:bg-emerald-800';
+    ? "bg-slate-900 hover:bg-slate-800"
+    : "bg-emerald-700 hover:bg-emerald-800";
   const inputFocusClass = isAdmin
-    ? 'focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/10'
-    : 'focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10';
+    ? "focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/10"
+    : "focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10";
 
   const hasProfileChanges =
-    name.trim() !== user.name.trim() || email.trim().toLowerCase() !== user.email.trim().toLowerCase();
+    name.trim() !== user.name.trim() ||
+    email.trim().toLowerCase() !== user.email.trim().toLowerCase();
 
-  const handleAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
     const file = e.target.files?.[0];
-    e.target.value = '';
+    e.target.value = "";
     if (!file) return;
 
     setAvatarNotice(null);
@@ -152,19 +162,20 @@ export const ProfilePage = memo(function ProfilePage({
       const res = await onUploadAvatar(processed.dataUrl);
       if (res.ok === false) {
         setAvatarNotice({
-          type: 'error',
-          text: 'error' in res ? res.error : 'Gagal memperbarui foto profil.',
+          type: "error",
+          text: "error" in res ? res.error : "Gagal memperbarui foto profil.",
         });
         return;
       }
       setAvatarNotice({
-        type: 'success',
+        type: "success",
         text: `Foto profil diperbarui (${processed.width}×${processed.height} • ${formatBytesCompact(processed.compressedBytes)}).`,
       });
     } catch (err) {
       setAvatarNotice({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Gagal memproses foto profil.',
+        type: "error",
+        text:
+          err instanceof Error ? err.message : "Gagal memproses foto profil.",
       });
     } finally {
       setAvatarBusy(false);
@@ -179,14 +190,14 @@ export const ProfilePage = memo(function ProfilePage({
       const res = await onDeleteAvatar();
       if (res.ok === false) {
         setAvatarNotice({
-          type: 'error',
-          text: 'error' in res ? res.error : 'Gagal menghapus foto profil.',
+          type: "error",
+          text: "error" in res ? res.error : "Gagal menghapus foto profil.",
         });
         return;
       }
       setAvatarNotice({
-        type: 'success',
-        text: 'Foto profil berhasil dihapus.',
+        type: "success",
+        text: "Foto profil berhasil dihapus.",
       });
     } finally {
       setAvatarBusy(false);
@@ -201,11 +212,17 @@ export const ProfilePage = memo(function ProfilePage({
     const cleanName = name.trim();
     const cleanEmail = email.trim().toLowerCase();
     if (cleanName.length < 2) {
-      setProfileNotice({ type: 'error', text: 'Nama lengkap minimal 2 karakter.' });
+      setProfileNotice({
+        type: "error",
+        text: "Nama lengkap minimal 2 karakter.",
+      });
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setProfileNotice({ type: 'error', text: 'Masukkan alamat email yang valid.' });
+      setProfileNotice({
+        type: "error",
+        text: "Masukkan alamat email yang valid.",
+      });
       return;
     }
 
@@ -214,14 +231,15 @@ export const ProfilePage = memo(function ProfilePage({
       const res = await onUpdateProfile({ name: cleanName, email: cleanEmail });
       if (res.ok === false) {
         setProfileNotice({
-          type: 'error',
-          text: 'error' in res ? res.error : 'Gagal memperbarui informasi profil.',
+          type: "error",
+          text:
+            "error" in res ? res.error : "Gagal memperbarui informasi profil.",
         });
         return;
       }
       setProfileNotice({
-        type: 'success',
-        text: 'Informasi profil berhasil disimpan.',
+        type: "success",
+        text: "Informasi profil berhasil disimpan.",
       });
     } finally {
       setProfileSaving(false);
@@ -240,8 +258,8 @@ export const ProfilePage = memo(function ProfilePage({
     const clean = normalizeSubjectName(newSubjectInput);
     if (clean.length < 2) {
       setSubjectsNotice({
-        type: 'error',
-        text: 'Nama mata pelajaran minimal 2 karakter.',
+        type: "error",
+        text: "Nama mata pelajaran minimal 2 karakter.",
       });
       return;
     }
@@ -251,15 +269,15 @@ export const ProfilePage = memo(function ProfilePage({
       )
     ) {
       setSubjectsNotice({
-        type: 'error',
+        type: "error",
         text: `Mata pelajaran "${clean}" sudah terdaftar pada akun Anda.`,
       });
       return;
     }
     if (teacherSubjects.additionalSubjects.length >= 10) {
       setSubjectsNotice({
-        type: 'error',
-        text: 'Maksimal 10 mata pelajaran tambahan yang dapat ditambahkan.',
+        type: "error",
+        text: "Maksimal 10 mata pelajaran tambahan yang dapat ditambahkan.",
       });
       return;
     }
@@ -269,14 +287,15 @@ export const ProfilePage = memo(function ProfilePage({
       const res = await onUpdateTeacherSubjects(next);
       if (res.ok === false) {
         setSubjectsNotice({
-          type: 'error',
-          text: 'error' in res ? res.error : 'Gagal menambahkan mata pelajaran.',
+          type: "error",
+          text:
+            "error" in res ? res.error : "Gagal menambahkan mata pelajaran.",
         });
         return;
       }
-      setNewSubjectInput('');
+      setNewSubjectInput("");
       setSubjectsNotice({
-        type: 'success',
+        type: "success",
         text: `Mata pelajaran "${clean}" berhasil ditambahkan.`,
       });
     } finally {
@@ -295,13 +314,13 @@ export const ProfilePage = memo(function ProfilePage({
       const res = await onUpdateTeacherSubjects(next);
       if (res.ok === false) {
         setSubjectsNotice({
-          type: 'error',
-          text: 'error' in res ? res.error : 'Gagal menghapus mata pelajaran.',
+          type: "error",
+          text: "error" in res ? res.error : "Gagal menghapus mata pelajaran.",
         });
         return;
       }
       setSubjectsNotice({
-        type: 'success',
+        type: "success",
         text: `Mata pelajaran "${subjectToRemove}" dihapus dari daftar tambahan.`,
       });
     } finally {
@@ -310,7 +329,8 @@ export const ProfilePage = memo(function ProfilePage({
   };
 
   const passwordTooShort = newPassword.length > 0 && newPassword.length < 8;
-  const passwordMismatch = confirmPassword.length > 0 && newPassword !== confirmPassword;
+  const passwordMismatch =
+    confirmPassword.length > 0 && newPassword !== confirmPassword;
 
   const handleSavePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -319,22 +339,22 @@ export const ProfilePage = memo(function ProfilePage({
 
     if (!currentPassword || !newPassword || !confirmPassword) {
       setPasswordNotice({
-        type: 'error',
-        text: 'Harap lengkapi password lama, password baru, dan konfirmasi password.',
+        type: "error",
+        text: "Harap lengkapi password lama, password baru, dan konfirmasi password.",
       });
       return;
     }
     if (newPassword.length < 8) {
       setPasswordNotice({
-        type: 'error',
-        text: 'Password baru minimal harus terdiri dari 8 karakter.',
+        type: "error",
+        text: "Password baru minimal harus terdiri dari 8 karakter.",
       });
       return;
     }
     if (newPassword !== confirmPassword) {
       setPasswordNotice({
-        type: 'error',
-        text: 'Konfirmasi password baru tidak sesuai.',
+        type: "error",
+        text: "Konfirmasi password baru tidak sesuai.",
       });
       return;
     }
@@ -348,16 +368,16 @@ export const ProfilePage = memo(function ProfilePage({
       });
       if (res.ok === false) {
         setPasswordNotice({
-          type: 'error',
-          text: 'error' in res ? res.error : 'Gagal mengubah password.',
+          type: "error",
+          text: "error" in res ? res.error : "Gagal mengubah password.",
         });
         return;
       }
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
       setPasswordNotice({
-        type: 'success',
+        type: "success",
         text: res.message,
       });
     } finally {
@@ -366,9 +386,9 @@ export const ProfilePage = memo(function ProfilePage({
   };
 
   const handleCancelPassword = () => {
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
     setPasswordNotice(null);
   };
 
@@ -392,7 +412,9 @@ export const ProfilePage = memo(function ProfilePage({
               ) : (
                 <div
                   className={`w-full h-full rounded-xl flex items-center justify-center text-2xl font-bold tracking-tight border border-slate-200 ${
-                    isAdmin ? 'bg-slate-900 text-white' : 'bg-emerald-700 text-white'
+                    isAdmin
+                      ? "bg-slate-900 text-white"
+                      : "bg-emerald-700 text-white"
                   }`}
                 >
                   {getInitials(user.name)}
@@ -431,8 +453,8 @@ export const ProfilePage = memo(function ProfilePage({
 
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
                 <span className="inline-flex items-center gap-1.5 font-mono">
-                  <UserIcon className="w-3.5 h-3.5 text-slate-400" />
-                  @{derivedUsername}
+                  <UserIcon className="w-3.5 h-3.5 text-slate-400" />@
+                  {derivedUsername}
                 </span>
                 <span className="inline-flex items-center gap-1.5 break-all">
                   <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -469,7 +491,7 @@ export const ProfilePage = memo(function ProfilePage({
               className="min-h-[40px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors disabled:opacity-50"
             >
               <Camera className="w-4 h-4 text-slate-500" />
-              <span>{user.avatarUrl ? 'Ganti Foto' : 'Upload Foto'}</span>
+              <span>{user.avatarUrl ? "Ganti Foto" : "Upload Foto"}</span>
             </button>
             {user.avatarUrl && (
               <button
@@ -496,12 +518,12 @@ export const ProfilePage = memo(function ProfilePage({
               transition={{ duration: 0.16 }}
               role="status"
               className={`mt-4 p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
-                avatarNotice.type === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-red-50 border-red-200 text-red-700'
+                avatarNotice.type === "success"
+                  ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                  : "bg-red-50 border-red-200 text-red-700"
               }`}
             >
-              {avatarNotice.type === 'success' ? (
+              {avatarNotice.type === "success" ? (
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
               ) : (
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -512,11 +534,13 @@ export const ProfilePage = memo(function ProfilePage({
         </AnimatePresence>
       </section>
 
-      <div className="grid lg:grid-cols-2 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start min-w-0">
         {/* 2. Formulir Informasi Pribadi */}
-        <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-5">
+        <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-5 min-w-0">
           <div className="border-b border-slate-100 pb-4">
-            <h2 className="text-base font-bold text-slate-900">Informasi Pribadi</h2>
+            <h2 className="text-base font-bold text-slate-900">
+              Informasi Pribadi
+            </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Perbarui nama tampilan dan alamat email akun Anda sendiri.
             </p>
@@ -532,12 +556,12 @@ export const ProfilePage = memo(function ProfilePage({
                 transition={{ duration: 0.16 }}
                 role="status"
                 className={`p-3.5 rounded-lg border text-xs font-semibold flex items-center gap-2 ${
-                  profileNotice.type === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-rose-50 border-rose-200 text-rose-700'
+                  profileNotice.type === "success"
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    : "bg-rose-50 border-rose-200 text-rose-700"
                 }`}
               >
-                {profileNotice.type === 'success' ? (
+                {profileNotice.type === "success" ? (
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                 ) : (
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -547,9 +571,15 @@ export const ProfilePage = memo(function ProfilePage({
             )}
           </AnimatePresence>
 
-          <form onSubmit={(e) => void handleSaveProfile(e)} className="space-y-4">
+          <form
+            onSubmit={(e) => void handleSaveProfile(e)}
+            className="space-y-4"
+          >
             <div>
-              <label htmlFor="profile-name" className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label
+                htmlFor="profile-name"
+                className="block text-xs font-semibold text-slate-700 mb-1.5"
+              >
                 Nama Lengkap
               </label>
               <input
@@ -566,7 +596,10 @@ export const ProfilePage = memo(function ProfilePage({
             </div>
 
             <div>
-              <label htmlFor="profile-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label
+                htmlFor="profile-email"
+                className="block text-xs font-semibold text-slate-700 mb-1.5"
+              >
                 Alamat Email
               </label>
               <input
@@ -581,7 +614,7 @@ export const ProfilePage = memo(function ProfilePage({
               />
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
                 <label className="block text-xs font-semibold text-slate-500 mb-1">
                   Username (Read-Only)
@@ -601,7 +634,7 @@ export const ProfilePage = memo(function ProfilePage({
               </div>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-500 mb-1">
                   ID / NIP
@@ -612,7 +645,9 @@ export const ProfilePage = memo(function ProfilePage({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-500 mb-1">
-                  {user.role === 'guru' ? 'Mata Pelajaran Utama' : 'Unit / Mata Pelajaran'}
+                  {user.role === "guru"
+                    ? "Mata Pelajaran Utama"
+                    : "Unit / Mata Pelajaran"}
                 </label>
                 <div className="min-h-[42px] px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 font-semibold flex items-center truncate">
                   {user.departmentOrClass}
@@ -620,16 +655,19 @@ export const ProfilePage = memo(function ProfilePage({
               </div>
             </div>
 
-            {user.role === 'guru' && (
+            {user.role === "guru" && (
               <div className="p-4 rounded-xl border border-emerald-200/80 bg-emerald-50/40 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                       <BookOpen className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Mata Pelajaran Tambahan (Jika Mengajar ≥ 2 Mapel)</span>
+                      <span>
+                        Mata Pelajaran Tambahan (Jika Mengajar ≥ 2 Mapel)
+                      </span>
                     </h3>
                     <p className="text-[11px] text-slate-600 mt-0.5">
-                      Tambahkan mata pelajaran lain yang Anda ampu agar tersedia saat membuat atau mengubah paket ujian.
+                      Tambahkan mata pelajaran lain yang Anda ampu agar tersedia
+                      saat membuat atau mengubah paket ujian.
                     </p>
                   </div>
                 </div>
@@ -638,12 +676,12 @@ export const ProfilePage = memo(function ProfilePage({
                   <div
                     role="status"
                     className={`p-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 ${
-                      subjectsNotice.type === 'success'
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        : 'bg-red-50 border-red-200 text-red-700'
+                      subjectsNotice.type === "success"
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                        : "bg-red-50 border-red-200 text-red-700"
                     }`}
                   >
-                    {subjectsNotice.type === 'success' ? (
+                    {subjectsNotice.type === "success" ? (
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     ) : (
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -684,27 +722,27 @@ export const ProfilePage = memo(function ProfilePage({
                 </div>
 
                 {onUpdateTeacherSubjects && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <input
                       type="text"
                       value={newSubjectInput}
                       maxLength={80}
                       onChange={(e) => setNewSubjectInput(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
+                        if (e.key === "Enter") {
                           e.preventDefault();
                           void handleAddTeacherSubject();
                         }
                       }}
                       placeholder="Contoh: Pemrograman Web, Matematika..."
-                      className="flex-1 min-h-[40px] px-3 py-2 rounded-lg border border-slate-200 bg-white focus:border-emerald-600 outline-none text-xs text-slate-900"
+                      className="w-full min-w-0 flex-1 min-h-[40px] px-3 py-2 rounded-lg border border-slate-200 bg-white focus:border-emerald-600 outline-none text-xs text-slate-900"
                     />
                     <button
                       type="button"
                       disabled={subjectsSaving || !newSubjectInput.trim()}
                       aria-busy={subjectsSaving}
                       onClick={() => void handleAddTeacherSubject()}
-                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-45 text-white text-xs font-semibold whitespace-nowrap transition-colors"
+                      className="min-h-[40px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-45 text-white text-xs font-semibold whitespace-nowrap transition-colors"
                     >
                       {subjectsSaving ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -739,18 +777,22 @@ export const ProfilePage = memo(function ProfilePage({
                 ) : (
                   <Save className="w-4 h-4" />
                 )}
-                <span>{profileSaving ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
+                <span>
+                  {profileSaving ? "Menyimpan..." : "Simpan Perubahan"}
+                </span>
               </button>
             </div>
           </form>
         </section>
 
         {/* 3. Formulir Perubahan Password */}
-        <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-5">
+        <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-5 min-w-0">
           <div className="border-b border-slate-100 pb-4 flex items-start justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <KeyRound className={`w-4 h-4 ${isAdmin ? 'text-indigo-600' : 'text-emerald-700'}`} />
+                <KeyRound
+                  className={`w-4 h-4 ${isAdmin ? "text-indigo-600" : "text-emerald-700"}`}
+                />
                 <span>Ubah Password</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -769,12 +811,12 @@ export const ProfilePage = memo(function ProfilePage({
                 transition={{ duration: 0.16 }}
                 role="status"
                 className={`p-3.5 rounded-lg border text-xs font-semibold flex items-center gap-2 ${
-                  passwordNotice.type === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-rose-50 border-rose-200 text-rose-700'
+                  passwordNotice.type === "success"
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    : "bg-rose-50 border-rose-200 text-rose-700"
                 }`}
               >
-                {passwordNotice.type === 'success' ? (
+                {passwordNotice.type === "success" ? (
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                 ) : (
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -784,7 +826,10 @@ export const ProfilePage = memo(function ProfilePage({
             )}
           </AnimatePresence>
 
-          <form onSubmit={(e) => void handleSavePassword(e)} className="space-y-4">
+          <form
+            onSubmit={(e) => void handleSavePassword(e)}
+            className="space-y-4"
+          >
             <div>
               <label
                 htmlFor="profile-current-password"
@@ -795,7 +840,7 @@ export const ProfilePage = memo(function ProfilePage({
               <div className="relative">
                 <input
                   id="profile-current-password"
-                  type={showCurrentPass ? 'text' : 'password'}
+                  type={showCurrentPass ? "text" : "password"}
                   required
                   autoComplete="current-password"
                   value={currentPassword}
@@ -806,10 +851,18 @@ export const ProfilePage = memo(function ProfilePage({
                 <button
                   type="button"
                   onClick={() => setShowCurrentPass((v) => !v)}
-                  aria-label={showCurrentPass ? 'Sembunyikan password lama' : 'Lihat password lama'}
+                  aria-label={
+                    showCurrentPass
+                      ? "Sembunyikan password lama"
+                      : "Lihat password lama"
+                  }
                   className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700"
                 >
-                  {showCurrentPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showCurrentPass ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
                 </button>
               </div>
             </div>
@@ -824,7 +877,7 @@ export const ProfilePage = memo(function ProfilePage({
               <div className="relative">
                 <input
                   id="profile-new-password"
-                  type={showNewPass ? 'text' : 'password'}
+                  type={showNewPass ? "text" : "password"}
                   required
                   minLength={8}
                   autoComplete="new-password"
@@ -833,17 +886,25 @@ export const ProfilePage = memo(function ProfilePage({
                   placeholder="Minimal 8 karakter"
                   className={`w-full min-h-[42px] pl-3.5 pr-11 py-2 rounded-lg border bg-white outline-none text-sm ${
                     passwordTooShort
-                      ? 'border-amber-400 focus:border-amber-500'
+                      ? "border-amber-400 focus:border-amber-500"
                       : `border-slate-200 ${inputFocusClass}`
                   }`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowNewPass((v) => !v)}
-                  aria-label={showNewPass ? 'Sembunyikan password baru' : 'Lihat password baru'}
+                  aria-label={
+                    showNewPass
+                      ? "Sembunyikan password baru"
+                      : "Lihat password baru"
+                  }
                   className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700"
                 >
-                  {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showNewPass ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
                 </button>
               </div>
               {passwordTooShort && (
@@ -863,7 +924,7 @@ export const ProfilePage = memo(function ProfilePage({
               <div className="relative">
                 <input
                   id="profile-confirm-password"
-                  type={showConfirmPass ? 'text' : 'password'}
+                  type={showConfirmPass ? "text" : "password"}
                   required
                   minLength={8}
                   autoComplete="new-password"
@@ -872,7 +933,7 @@ export const ProfilePage = memo(function ProfilePage({
                   placeholder="Ulangi password baru"
                   className={`w-full min-h-[42px] pl-3.5 pr-11 py-2 rounded-lg border bg-white outline-none text-sm ${
                     passwordMismatch
-                      ? 'border-rose-400 focus:border-rose-500'
+                      ? "border-rose-400 focus:border-rose-500"
                       : `border-slate-200 ${inputFocusClass}`
                   }`}
                 />
@@ -880,11 +941,17 @@ export const ProfilePage = memo(function ProfilePage({
                   type="button"
                   onClick={() => setShowConfirmPass((v) => !v)}
                   aria-label={
-                    showConfirmPass ? 'Sembunyikan konfirmasi password' : 'Lihat konfirmasi password'
+                    showConfirmPass
+                      ? "Sembunyikan konfirmasi password"
+                      : "Lihat konfirmasi password"
                   }
                   className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700"
                 >
-                  {showConfirmPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showConfirmPass ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
                 </button>
               </div>
               {passwordMismatch && (
@@ -898,7 +965,8 @@ export const ProfilePage = memo(function ProfilePage({
               <button
                 type="button"
                 disabled={
-                  passwordSaving || (!currentPassword && !newPassword && !confirmPassword)
+                  passwordSaving ||
+                  (!currentPassword && !newPassword && !confirmPassword)
                 }
                 onClick={handleCancelPassword}
                 className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition-colors"
@@ -917,7 +985,9 @@ export const ProfilePage = memo(function ProfilePage({
                 ) : (
                   <KeyRound className="w-4 h-4" />
                 )}
-                <span>{passwordSaving ? 'Memperbarui...' : 'Simpan Perubahan'}</span>
+                <span>
+                  {passwordSaving ? "Memperbarui..." : "Simpan Perubahan"}
+                </span>
               </button>
             </div>
           </form>

@@ -57,6 +57,7 @@ app.use(
   helmet({
     contentSecurityPolicy: {
       reportOnly: true,
+      useDefaults: true,
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],

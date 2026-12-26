@@ -67,7 +67,7 @@ app.use(
         imgSrc: ["'self'", "data:", "blob:", "https:"],
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
-        baseUri: ["'self'"],
+        baseUri: ["'self'", "data:"],
         formAction: ["'self'"],
         frameAncestors: ["'none'"],
          "upgrade-insecure-requests": null,

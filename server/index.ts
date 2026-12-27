@@ -57,21 +57,20 @@ app.use(
   helmet({
     contentSecurityPolicy: {
       reportOnly: true,
-       useDefaults: true,
+      useDefaults: true,
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
         scriptSrcAttr: ["'none'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        fontSrc: ["'self'","data:"],
+        fontSrc: ["'self'", "data:"],
         imgSrc: ["'self'", "data:", "blob:", "https:"],
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         formAction: ["'self'"],
         frameAncestors: ["'none'"],
-         "upgrade-insecure-requests": null,
-        
+        "upgrade-insecure-requests": null,
       },
     },
   }),
@@ -102,7 +101,6 @@ app.use("/api", (req, res, next) => {
   }
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Permissions-Policy", "camera=(self), fullscreen=(self)");
   next();
 });
 app.use("/api", trafficMiddleware);

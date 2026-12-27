@@ -8,11 +8,34 @@ import type { EditableImportRow, UserImportMode, ValidatedImportRow } from './us
 let workerInstance: Worker | null = null;
 let workerDisabled = false;
 let nextRequestId = 1;
+const DEFAULT_WORKER_TIMEOUT_MS = 30_000;
 
-const pendingMap = new Map<
-  number,
-  { resolve: (value: unknown) => void; reject: (reason?: unknown) => void }
->();
+type PendingWorkerRequest = {
+  resolve: (value: unknown) => void;
+  reject: (reason?: unknown) => void;
+  timeoutId: ReturnType<typeof setTimeout>;
+};
+
+const pendingMap = new Map<number, PendingWorkerRequest>();
+
+function rejectAllPending(error: Error) {
+  for (const pending of pendingMap.values()) {
+    clearTimeout(pending.timeoutId);
+    pending.reject(error);
+  }
+  pendingMap.clear();
+}
+
+function terminateWorker(disable = false) {
+  if (workerInstance) {
+    workerInstance.onmessage = null;
+    workerInstance.onerror = null;
+    workerInstance.onmessageerror = null;
+    workerInstance.terminate();
+    workerInstance = null;
+  }
+  if (disable) workerDisabled = true;
+}
 
 function getComputeWorker(): Worker | null {
   if (workerDisabled || typeof window === 'undefined' || typeof Worker === 'undefined') {
@@ -23,22 +46,23 @@ function getComputeWorker(): Worker | null {
       workerInstance = new Worker(new URL('../workers/computeWorker.ts', import.meta.url), {
         type: 'module',
       });
-      workerInstance.onmessage = (event: MessageEvent<{ id: number; ok: boolean; result?: unknown; error?: string }>) => {
-        const { id, ok, result, error } = event.data;
+      workerInstance.onmessage = (event: MessageEvent<{ id?: number; ok?: boolean; result?: unknown; error?: string }>) => {
+        const data = event.data;
+        const id = typeof data?.id === 'number' ? data.id : -1;
         const pending = pendingMap.get(id);
         if (!pending) return;
         pendingMap.delete(id);
-        if (ok) pending.resolve(result);
-        else pending.reject(new Error(error || 'Worker error'));
+        clearTimeout(pending.timeoutId);
+        if (data?.ok) pending.resolve(data.result);
+        else pending.reject(new Error(typeof data?.error === 'string' && data.error ? data.error : 'Worker error'));
       };
       workerInstance.onerror = () => {
-        workerDisabled = true;
-        for (const pending of pendingMap.values()) {
-          pending.reject(new Error('WORKER_UNAVAILABLE'));
-        }
-        pendingMap.clear();
-        workerInstance?.terminate();
-        workerInstance = null;
+        rejectAllPending(new Error('WORKER_UNAVAILABLE'));
+        terminateWorker(true);
+      };
+      workerInstance.onmessageerror = () => {
+        rejectAllPending(new Error('WORKER_MESSAGE_ERROR'));
+        terminateWorker(true);
       };
     } catch {
       workerDisabled = true;
@@ -48,20 +72,29 @@ function getComputeWorker(): Worker | null {
   return workerInstance;
 }
 
-export function runInComputeWorker<T>(type: string, payload: unknown): Promise<T> {
+export function runInComputeWorker<T>(type: string, payload: unknown, timeoutMs = DEFAULT_WORKER_TIMEOUT_MS): Promise<T> {
   const worker = getComputeWorker();
   if (!worker) {
     return Promise.reject(new Error('WORKER_UNAVAILABLE'));
   }
   return new Promise<T>((resolve, reject) => {
     const id = nextRequestId++;
+    const timeoutId = setTimeout(() => {
+      if (!pendingMap.has(id)) return;
+      // A timed-out worker may be stuck; reject all pending and reset worker.
+      rejectAllPending(new Error('WORKER_TIMEOUT'));
+      terminateWorker(false);
+    }, Math.max(1000, timeoutMs));
+
     pendingMap.set(id, {
       resolve: resolve as (val: unknown) => void,
       reject,
+      timeoutId,
     });
     try {
       worker.postMessage({ id, type, payload });
     } catch (err) {
+      clearTimeout(timeoutId);
       pendingMap.delete(id);
       reject(err);
     }

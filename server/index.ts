@@ -2,9 +2,9 @@ import helmet from "helmet";
 import "dotenv/config";
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "node:url";
 import express, { Request, Response } from "express";
 import mysql, { RowDataPacket } from "mysql2/promise";
-import { createServer as createViteServer } from "vite";
 import { checkDbHealth, getPool, initializeDatabase } from "./db";
 import {
   clearAccountRateLimit,
@@ -47,7 +47,14 @@ const app = express();
 app.disable("x-powered-by");
 const PORT = Number(process.env.PORT || process.env.API_PORT || 3000);
 
-ensureUploadsDir();
+try {
+  ensureUploadsDir();
+} catch (err) {
+  console.warn(
+    "[Media] Upload directory initialization skipped:",
+    err instanceof Error ? err.message : err,
+  );
+}
 
 app.set("trust proxy", 1);
 app.use("/api/admin/restore", express.json({ limit: "15mb" }));
@@ -6986,6 +6993,7 @@ async function start() {
       res.sendFile(path.join(distPath, "index.html"));
     });
   } else {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -7001,4 +7009,19 @@ async function start() {
   });
 }
 
-start();
+const isDirectRun = (() => {
+  try {
+    const entryArg = process.argv[1];
+    if (!entryArg) return false;
+    return path.resolve(entryArg) === path.resolve(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+})();
+
+if (isDirectRun) {
+  void start();
+}
+
+export { app };
+export default app;

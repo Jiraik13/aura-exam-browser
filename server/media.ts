@@ -1,8 +1,11 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
-export const UPLOADS_ROOT = path.resolve(process.cwd(), 'uploads');
+export const UPLOADS_ROOT = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'uploads')
+  : path.resolve(process.cwd(), 'uploads');
 export const QUESTION_UPLOADS_ROOT = path.join(UPLOADS_ROOT, 'questions');
 export const AVATAR_UPLOADS_ROOT = path.join(UPLOADS_ROOT, 'avatars');
 const MAX_UPLOAD_BYTES = 512 * 1024; // 512 KB cap (images are already resized & compressed client-side)

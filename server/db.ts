@@ -15,6 +15,7 @@ const DEFAULT_SOCKET = '/run/mysqld/mysqld.sock';
 let pool: Pool | null = null;
 
 function isUsingRemoteTcp(): boolean {
+  if (process.env.VERCEL) return true;
   const host = process.env.MYSQL_HOST?.trim();
   const password = process.env.MYSQL_PASSWORD?.trim();
   if (host && host !== '127.0.0.1' && host !== 'localhost') {
@@ -70,13 +71,17 @@ function getDisplayTarget() {
 export function getPool(): Pool {
   if (!pool) {
     const base = getConnectionOptions(true);
-    const poolLimit = Math.max(10, Math.min(100, Number(process.env.MYSQL_POOL_LIMIT || 40)));
+    const isServerless = Boolean(process.env.VERCEL);
+    const configuredLimit = Number(process.env.MYSQL_POOL_LIMIT || (isServerless ? 2 : 40));
+    const poolLimit = isServerless
+      ? Math.max(1, Math.min(10, Number.isFinite(configuredLimit) ? configuredLimit : 2))
+      : Math.max(10, Math.min(100, Number.isFinite(configuredLimit) ? configuredLimit : 40));
     const poolOpts: PoolOptions = {
       ...base,
       waitForConnections: true,
       connectionLimit: poolLimit,
-      maxIdle: 15,
-      idleTimeout: 60000,
+      maxIdle: isServerless ? Math.min(2, poolLimit) : 15,
+      idleTimeout: isServerless ? 10000 : 60000,
       queueLimit: 0,
       enableKeepAlive: true,
       keepAliveInitialDelay: 10000,

@@ -19,9 +19,15 @@ declare global {
   }
 }
 
-// Signing secret from environment, or per-process cryptographic random fallback in memory
+// Di produksi secret wajib stabil dari env; fallback acak hanya untuk pengembangan lokal.
+const ENV_AUTH_SECRET = process.env.AUTH_SECRET?.trim();
+if (process.env.NODE_ENV === 'production' && !ENV_AUTH_SECRET) {
+  throw new Error(
+    'AUTH_SECRET wajib diisi di environment production (64 karakter hex acak) agar sesi login tetap valid setelah restart.',
+  );
+}
 const RUNTIME_AUTH_SECRET =
-  process.env.AUTH_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+  ENV_AUTH_SECRET || crypto.randomBytes(32).toString('hex');
 
 const TOKEN_TTL_SECONDS = 12 * 60 * 60; // 12 hours
 const BCRYPT_ROUNDS = 10;

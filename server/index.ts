@@ -2,10 +2,16 @@ import helmet from "helmet";
 import "dotenv/config";
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "node:url";
 import express, { Request, Response } from "express";
 import mysql, { RowDataPacket } from "mysql2/promise";
 import { createServer as createViteServer } from "vite";
-import { checkDbHealth, getPool, initializeDatabase } from "./db";
+import {
+  checkDbHealth,
+  getPool,
+  getSchemaSqlPath,
+  initializeDatabase,
+} from "./db";
 import {
   clearAccountRateLimit,
   clearAuthCookie,
@@ -6129,7 +6135,7 @@ app.get(
   requireAuth,
   requireRole("admin"),
   (_req: Request, res: Response) => {
-    const schemaPath = path.resolve(process.cwd(), "database", "schema.sql");
+    const schemaPath = getSchemaSqlPath();
     if (!fs.existsSync(schemaPath)) {
       res.status(404).json({ ok: false, error: "schema.sql not found" });
       return;
@@ -6300,7 +6306,7 @@ app.get(
         "",
       ];
 
-      const schemaPath = path.resolve(process.cwd(), "database", "schema.sql");
+      const schemaPath = getSchemaSqlPath();
       if (fs.existsSync(schemaPath)) {
         const schemaRaw = fs.readFileSync(schemaPath, "utf8");
         const ddlPart = schemaRaw.split("INSERT IGNORE INTO")[0];
@@ -6980,7 +6986,14 @@ async function start() {
   }
 
   if (process.env.NODE_ENV === "production") {
-    const distPath = path.resolve(process.cwd(), "dist");
+    const cwdDistPath = path.resolve(process.cwd(), "dist");
+    const distPath = fs.existsSync(cwdDistPath)
+      ? cwdDistPath
+      : path.resolve(
+          path.dirname(fileURLToPath(import.meta.url)),
+          "..",
+          "dist",
+        );
     app.use(express.static(distPath));
     app.get("*", (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, "index.html"));

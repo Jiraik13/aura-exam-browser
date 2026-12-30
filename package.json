@@ -6,10 +6,12 @@
   "scripts": {
     "dev": "tsx server/index.ts",
     "server": "tsx server/index.ts",
+    "start": "tsx server/index.ts",
     "build": "vite build",
     "preview": "NODE_ENV=production tsx server/index.ts",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "create:admin": "node scripts/create-admin.mjs"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.1",

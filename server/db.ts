@@ -1,7 +1,8 @@
 import { execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import mysql, { ConnectionOptions, Pool, PoolOptions, RowDataPacket } from 'mysql2/promise';
+import { fileURLToPath } from 'url';
+import mysql, { Connection, ConnectionOptions, Pool, PoolOptions, RowDataPacket } from 'mysql2/promise';
 
 export interface DbStatus {
   connected: boolean;
@@ -88,26 +89,62 @@ export function getPool(): Pool {
   return pool;
 }
 
+export function getSchemaSqlPath(): string {
+  const cwdPath = path.resolve(process.cwd(), 'database', 'schema.sql');
+  if (fs.existsSync(cwdPath)) return cwdPath;
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'database', 'schema.sql');
+}
+
 export async function initializeDatabase(): Promise<DbStatus> {
   ensureLocalMariaDbRunning();
   const target = getDisplayTarget();
   try {
-    const connOpts = getConnectionOptions(false);
-    const bootstrapConn = await mysql.createConnection({
-      ...connOpts,
-      multipleStatements: true,
-    });
+    const connOpts = getConnectionOptions(true);
+    const safeDbName = target.database.replace(/`/g, '');
 
-    const schemaPath = path.resolve(process.cwd(), 'database', 'schema.sql');
-    if (fs.existsSync(schemaPath)) {
-      const sql = fs.readFileSync(schemaPath, 'utf8');
-      await bootstrapConn.query(sql);
-    } else {
-      await bootstrapConn.query(
-        `CREATE DATABASE IF NOT EXISTS \`${target.database.replace(/`/g, '')}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
-      );
+    let schemaConn: Connection;
+    try {
+      schemaConn = await mysql.createConnection({
+        ...connOpts,
+        multipleStatements: true,
+      });
+    } catch (err) {
+      if ((err as { code?: string })?.code !== 'ER_BAD_DB_ERROR') throw err;
+
+      // Shared hosting umumnya melarang CREATE DATABASE — jika ini gagal, beri pesan yang bisa ditindaklanjuti.
+      const bootstrapConn = await mysql.createConnection({
+        ...getConnectionOptions(false),
+        multipleStatements: false,
+      });
+      try {
+        await bootstrapConn.query(
+          `CREATE DATABASE IF NOT EXISTS \`${safeDbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+        );
+      } catch (createErr) {
+        const detail = createErr instanceof Error ? createErr.message : String(createErr);
+        throw new Error(
+          `Database "${target.database}" belum ada dan user MySQL tidak dapat membuatnya (${detail}). Buat database ini terlebih dahulu melalui panel hosting/phpMyAdmin.`,
+        );
+      } finally {
+        await bootstrapConn.end().catch(() => {});
+      }
+
+      schemaConn = await mysql.createConnection({
+        ...connOpts,
+        multipleStatements: true,
+      });
     }
-    await bootstrapConn.end();
+
+    try {
+      const schemaPath = getSchemaSqlPath();
+      if (!fs.existsSync(schemaPath)) {
+        throw new Error(`File schema database tidak ditemukan: ${schemaPath}`);
+      }
+      const sql = fs.readFileSync(schemaPath, 'utf8');
+      await schemaConn.query(sql);
+    } finally {
+      await schemaConn.end().catch(() => {});
+    }
 
     // Reset pool so it binds cleanly after schema bootstrap
     if (pool) {

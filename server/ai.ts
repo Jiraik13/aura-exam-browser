@@ -26,7 +26,7 @@ type NormalizedAIQuestion = {
   cognitiveLevel: string;
 };
 
-const DEFAULT_MODEL = process.env.AI_MODEL?.trim() || "gemini-2.0-flash";
+const DEFAULT_MODEL = process.env.AI_MODEL?.trim() || "gemini-3.6-flash";
 const DEFAULT_PROVIDER = (process.env.AI_PROVIDER?.trim() || "gemini").toLowerCase();
 const MAX_QUESTIONS = Math.max(1, Math.min(20, Number(process.env.AI_MAX_QUESTIONS || 10) || 10));
 const AI_TIMEOUT_MS = Math.max(5000, Math.min(60000, Number(process.env.AI_TIMEOUT_MS || 30000) || 30000));

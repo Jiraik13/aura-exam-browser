@@ -1,13 +1,9 @@
 -- ============================================================================
--- Aura Exam Browser — MySQL 8.0+ Relational Database Schema
+-- Aura Exam Browser — MySQL 8.0+ / MariaDB 10.4+ Relational Database Schema
 -- Engine: InnoDB | Charset: utf8mb4_unicode_ci
+-- DDL murni + konfigurasi awal idempoten: jalankan pada database yang sudah dipilih
+-- (mis. database yang dibuat lewat hPanel/phpMyAdmin). Tidak memakai CREATE DATABASE/USE.
 -- ============================================================================
-
-CREATE DATABASE IF NOT EXISTS aura_exam_browser
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
-USE aura_exam_browser;
 
 -- 1. Tabel Pengguna (Admin, Guru, Siswa)
 CREATE TABLE IF NOT EXISTS users (

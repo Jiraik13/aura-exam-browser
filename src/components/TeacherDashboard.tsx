@@ -74,7 +74,7 @@ interface TeacherDashboardProps {
   onFetchMyExams: (force?: boolean) => Promise<Exam[]>;
   onCreateExam: (
     examData: Omit<Exam, 'id' | 'createdAt' | 'createdBy' | 'teacherName' | 'questions'>,
-  ) => string;
+  ) => Promise<string>;
   onUpdateExam: (
     examId: string,
     patch: Partial<Exam>,
@@ -146,8 +146,6 @@ interface TeacherDashboardProps {
     newPassword: string;
     confirmPassword: string;
   }) => Promise<{ ok: true; message: string } | { ok: false; error: string }>;
-  canSwitchRole?: boolean;
-  onSwitchRole?: (role: 'admin' | 'guru') => void;
 }
 
 type TeacherTab =
@@ -190,8 +188,6 @@ export const TeacherDashboard = memo(function TeacherDashboard({
   onUploadAvatar,
   onDeleteAvatar,
   onChangePassword,
-  canSwitchRole = false,
-  onSwitchRole,
 }: TeacherDashboardProps) {
   const guruNavKey = `aura_guru_tab_${currentUser.id}`;
   const guruSubKey = `aura_guru_sub_${currentUser.id}`;
@@ -909,8 +905,6 @@ export const TeacherDashboard = memo(function TeacherDashboard({
       onOpenProfile={handleOpenProfile}
       quickSearchItems={quickSearchItems}
       notifications={notifications}
-      canSwitchRole={canSwitchRole}
-      onSwitchRole={onSwitchRole}
       pageKey={teacherPageKey}
       isPageLoading={isLoadingData}
       isContentLoading={isLoadingData}

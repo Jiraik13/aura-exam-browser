@@ -1,20 +1,24 @@
-import React, { memo, useEffect, useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
   Download,
   FileSpreadsheet,
+  Loader2,
   Plus,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { useDebouncedCallback } from '../../hooks/useDebounce';
+import {
+  CreateUsersBatchResult,
+  CreatedUserCredential,
+} from '../../store/useExamStore';
 import { UserAccount, UserRole } from '../../types';
 import {
   buildExcelHtmlTable,
   buildTabSeparatedTable,
-  createEditableRowsFromTemplate,
   EditableImportRow,
   USER_TABLE_TEMPLATES,
   UserImportMode,
@@ -28,8 +32,16 @@ interface AdminBulkImportModalProps {
   open: boolean;
   users: UserAccount[];
   onClose: () => void;
-  onCreateUsersBatch: (payloads: Array<Omit<UserAccount, 'id' | 'createdAt' | 'active'>>) => number;
+  onCreateUsersBatch: (
+    payloads: Array<Omit<UserAccount, 'id' | 'createdAt' | 'active'>>,
+  ) => Promise<CreateUsersBatchResult>;
   onShowToast: (msg: string) => void;
+}
+
+interface ImportSuccessSummary {
+  insertedCount: number;
+  skippedCount: number;
+  createdCredentials: CreatedUserCredential[];
 }
 
 function createBlankImportRow(mode: UserImportMode): EditableImportRow {
@@ -40,7 +52,7 @@ function createBlankImportRow(mode: UserImportMode): EditableImportRow {
     email: '',
     identifier: '',
     departmentOrClass: '',
-    password: 'password123',
+    password: '',
   };
 }
 
@@ -59,14 +71,29 @@ export const AdminBulkImportModal = memo(function AdminBulkImportModal({
   const [importParseError, setImportParseError] = useState<string | null>(null);
   const [isParsingImport, setIsParsingImport] = useState(false);
   const [copiedImportFormat, setCopiedImportFormat] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [importSubmitError, setImportSubmitError] = useState<string | null>(null);
+  const [importResult, setImportResult] = useState<ImportSuccessSummary | null>(null);
+  const [copiedCredentials, setCopiedCredentials] = useState(false);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setImportParseError(null);
       setImportPasteText('');
-      setImportRows((prev) => (prev.length === 0 ? [createBlankImportRow(importMode)] : prev));
+      setImportRows([createBlankImportRow(importMode)]);
+      setIsImporting(false);
+      setImportSubmitError(null);
+      setImportResult(null);
+      setCopiedCredentials(false);
     }
+    wasOpenRef.current = open;
   }, [open, importMode]);
+
+  const handleCloseSafely = () => {
+    if (isImporting) return;
+    onClose();
+  };
 
   const importRowsById = useMemo(
     () => new Map(importRows.map((row) => [row.localId, row])),
@@ -178,54 +205,173 @@ export const AdminBulkImportModal = memo(function AdminBulkImportModal({
     setImportRows((prev) => prev.filter((r) => r.localId !== localId));
   };
 
-  const handleConfirmImport = () => {
-    if (validImportRows.length === 0) return;
+  const handleConfirmImport = async () => {
+    if (isImporting || validImportRows.length === 0) return;
+    setImportSubmitError(null);
+    setIsImporting(true);
     const payloads = validImportRows.map((row) => ({
       name: row.name.trim(),
       email: row.email.trim().toLowerCase(),
-      password: row.password.trim() || 'password123',
+      password: '',
       role: row.role,
       identifier: row.identifier.trim(),
       departmentOrClass: row.departmentOrClass.trim(),
     }));
-    const createdCount = onCreateUsersBatch(payloads);
-    const siswaCount = validImportRows.filter((r) => r.role === 'siswa').length;
-    const guruCount = validImportRows.filter((r) => r.role === 'guru').length;
-    setImportRows([]);
-    setImportPasteText('');
-    setImportParseError(null);
-    onClose();
-    onShowToast(
-      `Berhasil mengimpor ${createdCount} akun baru (${siswaCount} Siswa, ${guruCount} Guru).`,
-    );
+    try {
+      const result = await onCreateUsersBatch(payloads);
+      if (result.ok !== true) {
+        setImportSubmitError('error' in result ? result.error : 'Impor massal pengguna gagal diproses server.');
+        return;
+      }
+      const skippedCount = Math.max(0, payloads.length - result.insertedCount);
+      setImportResult({
+        insertedCount: result.insertedCount,
+        skippedCount,
+        createdCredentials: result.createdCredentials,
+      });
+      setImportPasteText('');
+      setImportParseError(null);
+      onShowToast(`Berhasil membuat ${result.insertedCount} akun baru di server.`);
+    } catch {
+      setImportSubmitError('Terjadi kesalahan saat menghubungi server. Silakan coba lagi.');
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleCopyAllCredentials = async () => {
+    if (!importResult || importResult.createdCredentials.length === 0) return;
+    const lines = [
+      ['Nama', 'Email', 'Peran', 'Kata Sandi Sementara'].join('\t'),
+      ...importResult.createdCredentials.map((c) =>
+        [c.name, c.email, c.role, c.temporaryPassword].join('\t'),
+      ),
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(lines);
+      setCopiedCredentials(true);
+      setTimeout(() => setCopiedCredentials(false), 2500);
+    } catch {
+      onShowToast('Gagal menyalin otomatis. Salin kata sandi secara manual.');
+    }
   };
 
   return (
     <AnimatedModal
       open={open}
-      onClose={onClose}
-      maxWidthClass="max-w-5xl"
+      onClose={handleCloseSafely}
+      closeOnBackdrop={!isImporting}
+      maxWidthClass={importResult ? 'max-w-2xl' : 'max-w-5xl'}
       ariaLabel="Format Tabel & Import Massal Siswa / Guru"
     >
       <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
         <div className="min-w-0 pr-3">
           <h3 className="font-bold text-slate-900 flex items-center gap-2">
             <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span className="truncate">Format Tabel & Import Massal Siswa / Guru (Tanpa Koma)</span>
+            <span className="truncate">
+              {importResult
+                ? 'Hasil Import Massal Akun'
+                : 'Format Tabel & Import Massal Siswa / Guru (Tanpa Koma)'}
+            </span>
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Isi langsung dalam tabel di bawah, unggah Template Excel (.XLS), atau salin-tempel langsung sel tabel dari Excel / Google Sheets
+            {importResult
+              ? 'Simpan daftar kata sandi sementara berikut sebelum menutup jendela ini.'
+              : 'Isi langsung dalam tabel di bawah, unggah Template Excel (.XLS), atau salin-tempel langsung sel tabel dari Excel / Google Sheets'}
           </p>
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleCloseSafely}
+          disabled={isImporting}
           aria-label="Tutup modal"
-          className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 shrink-0"
+          className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 disabled:opacity-50 shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
+
+      {importResult ? (
+        <div className="flex flex-col max-h-[80vh]">
+          <div className="p-6 space-y-4 overflow-y-auto">
+            <div className="flex items-start gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-emerald-900">
+                  {importResult.insertedCount} akun berhasil dibuat di database.
+                </p>
+                {importResult.skippedCount > 0 && (
+                  <p className="text-xs text-amber-800 mt-1 font-medium">
+                    {importResult.skippedCount} baris dilewati oleh server (email sudah terdaftar atau data tidak lengkap).
+                  </p>
+                )}
+                {importResult.insertedCount === 0 && importResult.skippedCount > 0 && (
+                  <p className="text-xs text-slate-600 mt-1">
+                    Tidak ada akun baru yang masuk. Periksa kembali email yang sudah terdaftar lalu ulangi impor untuk baris yang belum terdaftar.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {importResult.createdCredentials.length > 0 ? (
+              <>
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+                  Kata sandi sementara dibuat secara acak oleh server dan <strong>hanya ditampilkan satu kali di sini</strong>. Pengguna <strong>wajib mengganti kata sandi</strong> saat login pertama. Segera salin atau catat daftar ini.
+                </div>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <p className="text-xs font-bold text-slate-700">
+                    Daftar Kredensial Sementara ({importResult.createdCredentials.length})
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyAllCredentials()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>{copiedCredentials ? 'Tersalin!' : 'Salin Semua (Excel/TSV)'}</span>
+                  </button>
+                </div>
+                <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-80 overflow-y-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="bg-slate-100 text-slate-700 sticky top-0">
+                      <tr>
+                        <th className="py-2 px-3 font-bold border-b border-slate-200">Nama</th>
+                        <th className="py-2 px-3 font-bold border-b border-slate-200">Email Login</th>
+                        <th className="py-2 px-3 font-bold border-b border-slate-200">Kata Sandi Sementara</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {importResult.createdCredentials.map((cred) => (
+                        <tr key={cred.id} className="hover:bg-slate-50">
+                          <td className="py-2 px-3 font-medium text-slate-900 whitespace-nowrap">{cred.name}</td>
+                          <td className="py-2 px-3 font-mono text-slate-600 break-all">{cred.email}</td>
+                          <td className="py-2 px-3 font-mono font-bold text-slate-900 select-all whitespace-nowrap">
+                            {cred.temporaryPassword}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-slate-600">
+                Server tidak mengembalikan daftar kata sandi sementara. Gunakan fitur Reset Kata Sandi Admin untuk akun yang telah dibuat.
+              </p>
+            )}
+          </div>
+          <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+            >
+              Selesai &amp; Tutup
+            </button>
+          </div>
+        </div>
+      ) : (
+      <>
 
       <div className="p-6 space-y-5 overflow-y-auto">
         {/* Target role selector & template actions */}
@@ -276,16 +422,6 @@ export const AdminBulkImportModal = memo(function AdminBulkImportModal({
               <Copy className="w-3.5 h-3.5" />
               <span>{copiedImportFormat ? 'Tabel Disalin!' : 'Salin Format Tabel'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setImportParseError(null);
-                setImportRows(createEditableRowsFromTemplate(importMode));
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold"
-            >
-              <span>Muat Contoh ke Tabel</span>
-            </button>
           </div>
         </div>
 
@@ -293,7 +429,7 @@ export const AdminBulkImportModal = memo(function AdminBulkImportModal({
         <div className="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
           <div className="px-4 py-2.5 bg-slate-900 text-white flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-              Contoh Struktur Tabel ({importMode === 'siswa' ? 'Siswa' : importMode === 'guru' ? 'Guru' : 'Siswa & Guru'})
+              Struktur Kolom Tabel ({importMode === 'siswa' ? 'Siswa' : importMode === 'guru' ? 'Guru' : 'Siswa & Guru'})
             </span>
             <span className="text-[11px] text-slate-300">
               Format kolom tabel terpisah (tanpa pemisah koma)
@@ -314,18 +450,14 @@ export const AdminBulkImportModal = memo(function AdminBulkImportModal({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 bg-white">
-                {USER_TABLE_TEMPLATES[importMode].sampleRows.slice(0, 2).map((row, rIdx) => (
-                  <tr key={`ref-row-${rIdx}`}>
-                    {USER_TABLE_TEMPLATES[importMode].headerKeys.map((key) => (
-                      <td
-                        key={`ref-cell-${rIdx}-${key}`}
-                        className="py-2 px-3 text-slate-600 border-r border-slate-200 last:border-r-0 font-mono text-[11px] whitespace-nowrap"
-                      >
-                        {row[key]}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
+                <tr>
+                  <td
+                    colSpan={USER_TABLE_TEMPLATES[importMode].headers.length}
+                    className="py-2.5 px-3 text-slate-600 text-[11px]"
+                  >
+                    NISN &amp; Kelas wajib diisi untuk siswa; NIP &amp; Mata Pelajaran wajib diisi untuk guru. Kolom Kata Sandi dapat dikosongkan — server membuat kata sandi sementara acak dan mewajibkan pergantian saat login pertama.
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -418,8 +550,8 @@ export const AdminBulkImportModal = memo(function AdminBulkImportModal({
                         ? 'Kelas'
                         : 'Kelas / Mapel'}
                   </th>
-                  <th className="py-2.5 px-2.5 font-bold border-r border-slate-200 min-w-28">
-                    Kata Sandi
+                  <th className="py-2.5 px-2.5 font-bold border-r border-slate-200 min-w-36">
+                    Kata Sandi (Opsional)
                   </th>
                   <th className="py-2.5 px-2.5 font-bold border-r border-slate-200 min-w-28">
                     Status
@@ -431,7 +563,7 @@ export const AdminBulkImportModal = memo(function AdminBulkImportModal({
                 {validatedImportRows.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="py-8 text-center text-slate-400">
-                      Belum ada baris data. Klik &quot;Tambah Baris Tabel&quot; atau &quot;Muat Contoh ke Tabel&quot;.
+                      Belum ada baris data. Klik &quot;Tambah Baris Tabel&quot; atau tempel sel langsung dari Excel di kolom tempel.
                     </td>
                   </tr>
                 ) : (
@@ -514,8 +646,8 @@ export const AdminBulkImportModal = memo(function AdminBulkImportModal({
                             onChange={(e) =>
                               handleUpdateImportRow(row.localId, { password: e.target.value })
                             }
-                            placeholder="password123"
-                            className="w-full px-2 py-1.5 rounded-md border border-slate-200 focus:border-indigo-600 outline-none font-mono text-[11px]"
+                            placeholder="Otomatis dibuat server"
+                            className="w-full px-2 py-1.5 rounded-md border border-slate-200 focus:border-indigo-600 outline-none text-[11px]"
                           />
                         </td>
                         <td className="p-1.5 border-r border-slate-200">
@@ -550,37 +682,54 @@ export const AdminBulkImportModal = memo(function AdminBulkImportModal({
         </div>
       </div>
 
-      <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <button
-          type="button"
-          onClick={() => {
-            setImportRows([createBlankImportRow(importMode)]);
-            setImportPasteText('');
-            setImportParseError(null);
-          }}
-          className="px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-200/70"
-        >
-          Reset Tabel
-        </button>
-        <div className="flex items-center gap-2">
+      <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 space-y-2.5 shrink-0">
+        {importSubmitError && (
+          <p role="alert" className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+            {importSubmitError}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-200/70"
+            disabled={isImporting}
+            onClick={() => {
+              setImportRows([createBlankImportRow(importMode)]);
+              setImportPasteText('');
+              setImportParseError(null);
+              setImportSubmitError(null);
+            }}
+            className="px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-200/70 disabled:opacity-50"
           >
-            Batal
+            Reset Tabel
           </button>
-          <button
-            type="button"
-            disabled={validImportRows.length === 0}
-            onClick={handleConfirmImport}
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>Import {validImportRows.length} Akun</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCloseSafely}
+              disabled={isImporting}
+              className="px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-200/70 disabled:opacity-50"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={isImporting || validImportRows.length === 0}
+              onClick={() => void handleConfirmImport()}
+              aria-busy={isImporting}
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors"
+            >
+              {isImporting ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Upload className="w-3.5 h-3.5" />
+              )}
+              <span>{isImporting ? 'Mengimpor...' : `Import ${validImportRows.length} Akun`}</span>
+            </button>
+          </div>
         </div>
       </div>
+      </>
+      )}
     </AnimatedModal>
   );
 });

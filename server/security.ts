@@ -60,10 +60,17 @@ export function verifyPassword(plain: string, stored: string): boolean {
       return false;
     }
   }
-  // Legacy plain/seed password match (upgraded to bcrypt immediately after successful login)
-  const a = Buffer.from(plain, 'utf8');
-  const b = Buffer.from(stored, 'utf8');
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  return false;
+}
+
+export function generateTemporaryPassword(length = 16): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const size = Math.max(12, Math.min(64, Math.floor(length)));
+  let out = '';
+  for (let i = 0; i < size; i++) {
+    out += chars[crypto.randomInt(chars.length)];
+  }
+  return out;
 }
 
 // --- HMAC-SHA256 Signed Bearer Tokens ---

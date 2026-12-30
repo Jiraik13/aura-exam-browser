@@ -1,7 +1,6 @@
 import React, { memo, useCallback, useEffect, useState } from 'react';
 import {
   Activity,
-  AlertTriangle,
   Cpu,
   Gauge,
   RefreshCw,
@@ -11,19 +10,17 @@ import {
   Zap,
 } from 'lucide-react';
 import { useDebouncedCallback } from '../../hooks/useDebounce';
-import { DatabaseStatus } from '../../store/useExamStore';
 import { GlobalSecurityConfig, ServerTrafficTelemetry } from '../../types';
 import { ViewSkeleton } from '../ui/ViewSkeleton';
 
 interface AdminTrafficPanelProps {
   globalConfig: GlobalSecurityConfig;
-  dbMode: DatabaseStatus['mode'];
   fallbackInExam: number;
   fallbackOnline: number;
   onUpdateGlobalConfig: (patch: Partial<GlobalSecurityConfig>) => void;
   onFetchTrafficTelemetry: (force?: boolean) => Promise<{
     ok: boolean;
-    mode: 'mysql' | 'local';
+    mode: 'mysql';
     telemetry?: ServerTrafficTelemetry;
     error?: string;
   }>;
@@ -32,7 +29,6 @@ interface AdminTrafficPanelProps {
 
 export const AdminTrafficPanel = memo(function AdminTrafficPanel({
   globalConfig,
-  dbMode,
   fallbackInExam,
   fallbackOnline,
   onUpdateGlobalConfig,
@@ -41,9 +37,6 @@ export const AdminTrafficPanel = memo(function AdminTrafficPanel({
 }: AdminTrafficPanelProps) {
   // Polling state isolated locally so 5-second refreshes only re-render this panel
   const [telemetry, setTelemetry] = useState<ServerTrafficTelemetry | null>(null);
-  const [telemetryMode, setTelemetryMode] = useState<'mysql' | 'local'>(
-    dbMode === 'mysql' ? 'mysql' : 'local',
-  );
   const [telemetryLoading, setTelemetryLoading] = useState(false);
   const [telemetryError, setTelemetryError] = useState<string | null>(null);
   const [autoRefreshTraffic, setAutoRefreshTraffic] = useState(true);
@@ -54,7 +47,6 @@ export const AdminTrafficPanel = memo(function AdminTrafficPanel({
       setTelemetryError(null);
       try {
         const res = await onFetchTrafficTelemetry(force);
-        setTelemetryMode(res.mode);
         if (!res.ok) {
           setTelemetryError(res.error || 'Gagal memuat data trafik server.');
           return;
@@ -251,25 +243,13 @@ export const AdminTrafficPanel = memo(function AdminTrafficPanel({
         </div>
       </div>
 
-      {telemetryMode === 'local' && (
-        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-3">
-          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-bold">Mode Preview Lokal (Tanpa Backend Node/MySQL Aktif)</p>
-            <p className="mt-0.5 leading-relaxed">
-              Jumlah siswa login ({onlineTotal}) dan peserta ujian aktif ({activeInExam}) ditampilkan dari sesi lokal browser. Telemetri HTTP RPS, latensi P95, dan memori Node.js aktif otomatis saat dijalankan di server hosting / Node.js + MySQL. Pengaturan kontrol beban di bawah tetap tersimpan.
-            </p>
-          </div>
-        </div>
-      )}
-
       {telemetryError && (
         <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
           {telemetryError}
         </div>
       )}
 
-      {telemetry === null && telemetryLoading && telemetryMode === 'mysql' ? (
+      {telemetry === null && telemetryLoading ? (
         <ViewSkeleton fullScreen={false} variant="traffic" immediate label="Memuat telemetri server..." />
       ) : (
         <>
@@ -371,9 +351,7 @@ export const AdminTrafficPanel = memo(function AdminTrafficPanel({
 
           {historyPoints.length === 0 ? (
             <div className="h-44 rounded-lg bg-slate-50 border border-dashed border-slate-200 flex items-center justify-center text-xs text-slate-500 text-center px-4">
-              {telemetryMode === 'local'
-                ? 'Grafik real-time tersedia saat aplikasi terhubung ke server Node.js + MySQL.'
-                : 'Mengumpulkan sampel trafik 5 detik pertama...'}
+              Mengumpulkan sampel trafik 5 detik pertama...
             </div>
           ) : (
             <div className="h-44 flex items-end gap-2 pt-4 pb-2 px-2 bg-slate-50 rounded-lg border border-slate-200">

@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, memo, useEffect, useMemo, useState } from 'react';
-import { BookOpen, KeyRound, RotateCcw, Search } from 'lucide-react';
+import { BookOpen, KeyRound, Search } from 'lucide-react';
 import { useDebouncedValue } from '../../hooks/useDebounce';
 import {
   Exam,
@@ -14,7 +14,6 @@ import {
 import { getExamQuestionCount } from '../../utils/questionMeta';
 import type { QuestionBankPage } from '../teacher/TeacherQuestionBankEditor';
 import { AnimatedDropdown } from '../ui/AnimatedDropdown';
-import { AnimatedModal } from '../ui/AnimatedModal';
 import { PaginationBar } from '../ui/PaginationBar';
 import { ViewSkeleton } from '../ui/ViewSkeleton';
 
@@ -82,7 +81,6 @@ interface AdminSecurityPanelProps {
     previousUrl?: string;
   }) => Promise<{ ok: true; url: string } | { ok: false; error: string }>;
   onDeleteQuestionMedia: (examId: string, url?: string | null) => Promise<void>;
-  onResetDemoData: () => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -106,10 +104,8 @@ export const AdminSecurityPanel = memo(function AdminSecurityPanel({
   onEnsureExamQuestions,
   onUploadQuestionMedia,
   onDeleteQuestionMedia,
-  onResetDemoData,
   onShowToast,
 }: AdminSecurityPanelProps) {
-  const [showResetDemoConfirm, setShowResetDemoConfirm] = useState(false);
   const [examSearch, setExamSearch] = useState('');
   const debouncedExamSearch = useDebouncedValue(examSearch, 220);
   const [currentPage, setCurrentPage] = useState(1);
@@ -263,17 +259,6 @@ export const AdminSecurityPanel = memo(function AdminSecurityPanel({
               />
             </div>
           </div>
-
-          <div className="pt-4 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setShowResetDemoConfirm(true)}
-              className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold transition-colors"
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>Reset Seluruh Data Demo</span>
-            </button>
-          </div>
         </div>
 
         {/* All Exams Oversight */}
@@ -361,39 +346,6 @@ export const AdminSecurityPanel = memo(function AdminSecurityPanel({
           )}
         </div>
       </div>
-
-      {/* Confirm Reset Demo Data Modal */}
-      <AnimatedModal
-        open={showResetDemoConfirm}
-        onClose={() => setShowResetDemoConfirm(false)}
-        maxWidthClass="max-w-sm"
-        panelClassName="bg-white rounded-2xl border border-slate-200 shadow-lg shadow-slate-900/10 overflow-hidden p-6 space-y-4"
-        ariaLabel="Reset Seluruh Data Demo"
-      >
-        <h3 className="font-bold text-slate-900 text-sm">Reset Seluruh Data Demo?</h3>
-        <p className="text-xs text-slate-600">
-          Seluruh data pengguna, paket ujian, soal, dan log akan dikembalikan ke kondisi awal demo.
-        </p>
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => setShowResetDemoConfirm(false)}
-            className="px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100"
-          >
-            Batal
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShowResetDemoConfirm(false);
-              onResetDemoData();
-            }}
-            className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold"
-          >
-            Ya, Reset Demo
-          </button>
-        </div>
-      </AnimatedModal>
     </>
   );
 });

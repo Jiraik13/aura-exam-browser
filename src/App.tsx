@@ -62,7 +62,6 @@ export default function App() {
     return 'dashboard';
   });
   const [launchError, setLaunchError] = useState<string | null>(null);
-  const [workspaceOriginAdminId, setWorkspaceOriginAdminId] = useState<string | null>(null);
 
   const isBootstrappingShell = store.isBootstrapping;
 
@@ -163,7 +162,6 @@ export default function App() {
     setActiveExamId(null);
     setActiveAttemptId(null);
     setLaunchError(null);
-    setWorkspaceOriginAdminId(null);
     setStudentView('dashboard');
     if (leavingUserId) {
       try {
@@ -229,51 +227,6 @@ export default function App() {
     setStudentView('dashboard');
   }, []);
 
-  const isAdminWorkspaceSession =
-    currentUser?.role === 'admin' ||
-    (Boolean(workspaceOriginAdminId) && currentUser?.role === 'guru');
-  const canSwitchWorkspaceRole =
-    isAdminWorkspaceSession && store.dbStatus.mode !== 'mysql';
-
-  const handleSwitchWorkspaceRole = useCallback(
-    (targetRole: 'admin' | 'guru') => {
-      if (!isAdminWorkspaceSession || store.dbStatus.mode === 'mysql') return;
-      if (targetRole === currentUser?.role) return;
-
-      if (targetRole === 'guru' && currentUser?.role === 'admin') {
-        const targetGuru = state.users.find((u) => u.role === 'guru' && u.active);
-        if (!targetGuru) {
-          setLaunchError('Tidak ada akun Guru yang aktif.');
-          return;
-        }
-        setWorkspaceOriginAdminId(currentUser.id);
-        const res = store.loginAsUser(targetGuru.id);
-        if ('error' in res) {
-          setWorkspaceOriginAdminId(null);
-          setLaunchError(res.error);
-        }
-        return;
-      }
-
-      if (targetRole === 'admin') {
-        const targetAdmin =
-          state.users.find((u) => u.id === workspaceOriginAdminId && u.active) ??
-          state.users.find((u) => u.role === 'admin' && u.active);
-        if (!targetAdmin) {
-          setLaunchError('Tidak ada akun Administrator yang aktif.');
-          return;
-        }
-        const res = store.loginAsUser(targetAdmin.id);
-        if ('error' in res) {
-          setLaunchError(res.error);
-          return;
-        }
-        setWorkspaceOriginAdminId(null);
-      }
-    },
-    [currentUser?.id, currentUser?.role, isAdminWorkspaceSession, state.users, store, workspaceOriginAdminId],
-  );
-
   const activeExam = useMemo(
     () => state.exams.find((e) => e.id === activeExamId) ?? null,
     [state.exams, activeExamId],
@@ -320,6 +273,21 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="w-full max-w-full min-w-0 overflow-x-clip antialiased text-slate-900">
+        {currentUser && store.dbStatus.mode === 'error' && !isBootstrappingShell && (
+          <div className="fixed bottom-20 sm:bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg shadow-slate-900/20 border border-slate-700 flex items-center justify-between gap-3">
+            <p className="text-xs font-medium leading-relaxed min-w-0">
+              Koneksi ke server terputus. Perubahan belum tersimpan akan dicoba ulang setelah tersambung.
+            </p>
+            <button
+              type="button"
+              onClick={() => void store.syncFromMysql(true)}
+              disabled={store.isRefreshing}
+              className="shrink-0 min-h-[32px] px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 disabled:opacity-60 text-xs font-semibold"
+            >
+              {store.isRefreshing ? 'Menghubungkan...' : 'Sambungkan Ulang'}
+            </button>
+          </div>
+        )}
         <AnimatePresence>
           {launchError && (
             <motion.div
@@ -359,22 +327,20 @@ export default function App() {
               />
             ) : (
               <LoginView
-                users={state.users}
                 activeExamsCount={publishedExamsCount}
                 globalConfig={state.globalConfig}
                 dbStatus={store.dbStatus}
                 onLoginWithCredentials={store.loginWithCredentials}
-                onLoginAsUser={store.loginAsUser}
+                onRetryConnection={() => store.syncFromMysql(true)}
               />
             )
           ) : !currentUser ? (
             <LoginView
-              users={state.users}
               activeExamsCount={publishedExamsCount}
               globalConfig={state.globalConfig}
               dbStatus={store.dbStatus}
               onLoginWithCredentials={store.loginWithCredentials}
-              onLoginAsUser={store.loginAsUser}
+              onRetryConnection={() => store.syncFromMysql(true)}
             />
           ) : store.isSessionLoading ? (
             <ViewSkeleton
@@ -436,7 +402,6 @@ export default function App() {
                   onDeleteQuestionMedia={store.deleteQuestionMedia}
                   onUpdateGlobalConfig={store.updateGlobalConfig}
                   onUnlockAttempt={store.unlockAttempt}
-                  onResetDemoData={store.resetDemoData}
                   onDownloadBackupJson={store.downloadBackupJson}
                   onDownloadBackupSql={store.downloadBackupSql}
                   onRestoreBackup={store.restoreFromBackup}
@@ -451,8 +416,6 @@ export default function App() {
                   onAdminResetUserPassword={store.adminResetUserPassword}
                   onAdminUnlockUserRateLimit={store.adminUnlockUserRateLimit}
                   onAdminResetUserSessions={store.adminResetUserSessions}
-                  canSwitchRole={canSwitchWorkspaceRole}
-                  onSwitchRole={handleSwitchWorkspaceRole}
                 />
               )}
 
@@ -488,8 +451,6 @@ export default function App() {
                   onUploadAvatar={store.uploadProfileAvatar}
                   onDeleteAvatar={store.deleteProfileAvatar}
                   onChangePassword={store.changeOwnPassword}
-                  canSwitchRole={canSwitchWorkspaceRole}
-                  onSwitchRole={handleSwitchWorkspaceRole}
                 />
               )}
 

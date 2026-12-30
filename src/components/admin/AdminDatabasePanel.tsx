@@ -1,12 +1,14 @@
 import React, { memo, useEffect, useMemo, useState } from 'react';
 import {
   Archive,
+  CheckCircle2,
   Copy,
   Download,
   FileCode2,
   FileJson,
   FileSpreadsheet,
   HardDriveDownload,
+  KeyRound,
   RefreshCw,
   Upload,
   X,
@@ -40,7 +42,17 @@ interface AdminDatabasePanelProps {
   onExecuteRestore: (
     archive: BackupArchive,
     mode: 'merge' | 'replace',
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{
+    ok: boolean;
+    message?: string;
+    error?: string;
+    restoredCredentials?: Array<{
+      id: string;
+      name: string;
+      email: string;
+      temporaryPassword: string;
+    }>;
+  }>;
   onShowToast: (msg: string) => void;
 }
 
@@ -70,6 +82,16 @@ export const AdminDatabasePanel = memo(function AdminDatabasePanel({
     archive: BackupArchive;
   } | null>(null);
   const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
+  const [restoreCredentials, setRestoreCredentials] = useState<{
+    credentials: Array<{
+      id: string;
+      name: string;
+      email: string;
+      temporaryPassword: string;
+    }>;
+    message?: string;
+  } | null>(null);
+  const [copiedRestoreCreds, setCopiedRestoreCreds] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -151,12 +173,40 @@ export const AdminDatabasePanel = memo(function AdminDatabasePanel({
   const handleConfirmRestore = async () => {
     if (!pendingRestore || backupBusy) return;
     setBackupError(null);
-    const res = await onExecuteRestore(pendingRestore.archive, restoreMode);
-    if (!res.ok) {
-      setBackupError(res.error || 'Gagal memulihkan backup.');
-      return;
+    try {
+      const res = await onExecuteRestore(pendingRestore.archive, restoreMode);
+      if (!res.ok) {
+        setBackupError(res.error || 'Gagal memulihkan backup.');
+        return;
+      }
+      setPendingRestore(null);
+      if (res.restoredCredentials && res.restoredCredentials.length > 0) {
+        setCopiedRestoreCreds(false);
+        setRestoreCredentials({
+          credentials: res.restoredCredentials,
+          message: res.message,
+        });
+      }
+    } catch {
+      setBackupError('Terjadi kesalahan jaringan saat memulihkan backup.');
     }
-    setPendingRestore(null);
+  };
+
+  const handleCopyRestoreCredentials = async () => {
+    if (!restoreCredentials || restoreCredentials.credentials.length === 0) return;
+    const lines = [
+      ['Nama', 'Email', 'Kata Sandi Sementara'].join('\t'),
+      ...restoreCredentials.credentials.map((c) =>
+        [c.name, c.email, c.temporaryPassword].join('\t'),
+      ),
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(lines);
+      setCopiedRestoreCreds(true);
+      setTimeout(() => setCopiedRestoreCreds(false), 2500);
+    } catch {
+      onShowToast('Gagal menyalin otomatis. Salin kata sandi secara manual.');
+    }
   };
 
   return (
@@ -322,14 +372,16 @@ export const AdminDatabasePanel = memo(function AdminDatabasePanel({
               className={`px-2 py-0.5 rounded-md text-[11px] font-bold uppercase ${
                 dbStatus.mode === 'mysql'
                   ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+                  : dbStatus.mode === 'error'
+                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                    : 'bg-amber-50 text-amber-800 border border-amber-200'
               }`}
             >
               {dbStatus.mode === 'mysql'
                 ? 'Terhubung MySQL'
                 : dbStatus.mode === 'checking'
                   ? 'Memeriksa...'
-                  : 'Mode Lokal'}
+                  : 'MySQL Tidak Terhubung'}
             </span>
           </div>
 
@@ -351,6 +403,13 @@ export const AdminDatabasePanel = memo(function AdminDatabasePanel({
               <span className="font-mono font-bold text-slate-800">9 Tabel (InnoDB)</span>
             </div>
           </div>
+
+          {dbStatus.mode === 'error' && dbStatus.error && (
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 leading-relaxed break-words">
+              <p className="font-bold text-rose-900 mb-0.5">Detail Gangguan Koneksi</p>
+              <p>{dbStatus.error}</p>
+            </div>
+          )}
 
           {dbStatus.mode !== 'mysql' && (
             <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1.5">
@@ -414,7 +473,7 @@ export const AdminDatabasePanel = memo(function AdminDatabasePanel({
         <div className="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900">
-              Skrip DDL &amp; Seed MySQL (<span className="font-mono">database/schema.sql</span>)
+              Skrip Skema (DDL) MySQL (<span className="font-mono">database/schema.sql</span>)
             </h3>
             <p className="text-xs text-slate-500">
               Siap diimpor langsung ke MySQL Workbench, phpMyAdmin, atau CLI mysql
@@ -580,6 +639,100 @@ export const AdminDatabasePanel = memo(function AdminDatabasePanel({
               </div>
             </div>
           </>
+        )}
+      </AnimatedModal>
+
+      {/* One-Time Restored Temporary Passwords Modal */}
+      <AnimatedModal
+        open={Boolean(restoreCredentials)}
+        onClose={() => setRestoreCredentials(null)}
+        maxWidthClass="max-w-2xl"
+        ariaLabel="Kata Sandi Sementara Hasil Pemulihan"
+      >
+        {restoreCredentials && (
+          <div className="flex flex-col max-h-[85vh]">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+              <h3 className="font-bold text-slate-900 flex items-center gap-2 text-sm">
+                <KeyRound className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>Kata Sandi Sementara Hasil Pemulihan</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRestoreCredentials(null)}
+                aria-label="Tutup modal"
+                className="p-2 rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 overflow-y-auto">
+              <div className="flex items-start gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-emerald-900">
+                    Pemulihan data berhasil.
+                  </p>
+                  {restoreCredentials.message && (
+                    <p className="text-xs text-emerald-800 mt-0.5 break-words">
+                      {restoreCredentials.message}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+                Sebanyak <strong>{restoreCredentials.credentials.length} akun</strong> dari arsip backup tidak memiliki hash kata sandi yang valid (atau masih plaintext) sehingga server menerbitkan kata sandi sementara acak. Daftar ini <strong>hanya ditampilkan satu kali</strong> dan pengguna <strong>wajib mengganti kata sandi saat login pertama</strong>.
+              </div>
+
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <p className="text-xs font-bold text-slate-700">
+                  Daftar Kredensial ({restoreCredentials.credentials.length})
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyRestoreCredentials()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{copiedRestoreCreds ? 'Tersalin!' : 'Salin Semua (Excel/TSV)'}</span>
+                </button>
+              </div>
+
+              <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-80 overflow-y-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-slate-100 text-slate-700 sticky top-0">
+                    <tr>
+                      <th className="py-2 px-3 font-bold border-b border-slate-200">Nama</th>
+                      <th className="py-2 px-3 font-bold border-b border-slate-200">Email Login</th>
+                      <th className="py-2 px-3 font-bold border-b border-slate-200">Kata Sandi Sementara</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {restoreCredentials.credentials.map((cred) => (
+                      <tr key={cred.id} className="hover:bg-slate-50">
+                        <td className="py-2 px-3 font-medium text-slate-900">{cred.name}</td>
+                        <td className="py-2 px-3 font-mono text-slate-600 break-all">{cred.email}</td>
+                        <td className="py-2 px-3 font-mono font-bold text-slate-900 select-all whitespace-nowrap">
+                          {cred.temporaryPassword}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setRestoreCredentials(null)}
+                className="px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+              >
+                Selesai &amp; Tutup
+              </button>
+            </div>
+          </div>
         )}
       </AnimatedModal>
     </div>

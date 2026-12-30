@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Bell,
-  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -14,7 +13,6 @@ import {
   Search,
   ShieldCheck,
   User as UserIcon,
-  UserCog,
   X,
 } from "lucide-react";
 import { UserAccount, UserRole } from "../types";
@@ -53,8 +51,6 @@ interface AppHeaderProps {
   hamburgerRef?: React.RefObject<HTMLButtonElement | null>;
   quickSearchItems?: QuickSearchItem[];
   notifications?: HeaderNotificationItem[];
-  canSwitchRole?: boolean;
-  onSwitchRole?: (role: "admin" | "guru") => void;
   isPageLoading?: boolean;
 }
 
@@ -95,8 +91,6 @@ export const AppHeader = memo(function AppHeader({
   hamburgerRef,
   quickSearchItems,
   notifications,
-  canSwitchRole = false,
-  onSwitchRole,
   isPageLoading = false,
 }: AppHeaderProps) {
   const roleMeta = ROLE_META[user.role];
@@ -105,13 +99,10 @@ export const AppHeader = memo(function AppHeader({
   );
   const hasNotifications = Boolean(notifications);
   const showProfileMenu = user.role !== "siswa";
-  const showRoleSwitcher = user.role === "admin" || canSwitchRole;
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [openMenu, setOpenMenu] = useState<"role" | "notif" | "profile" | null>(
-    null,
-  );
+  const [openMenu, setOpenMenu] = useState<"notif" | "profile" | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const rightControlsRef = useRef<HTMLDivElement | null>(null);
@@ -298,102 +289,13 @@ export const AppHeader = memo(function AppHeader({
             </>
           )}
 
-          {/* Role Switcher (Admin session only) on Tablet & Desktop */}
-          {showRoleSwitcher && (
-            <div className="relative hidden sm:block">
-              <button
-                type="button"
-                onClick={() =>
-                  setOpenMenu((prev) => (prev === "role" ? null : "role"))
-                }
-                aria-haspopup="menu"
-                aria-expanded={openMenu === "role"}
-                className={`cursor-pointer h-10 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 ${roleMeta.badgeClass}`}
-              >
-                <span className="whitespace-nowrap">{roleMeta.shortLabel}</span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                    openMenu === "role" ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-
-              <AnimatePresence>
-                {openMenu === "role" && (
-                  <motion.div
-                    role="menu"
-                    aria-label="Pengalih Peran"
-                    initial={{ opacity: 0, scale: 0.96, y: -4 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.96, y: -4 }}
-                    transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-                    className="absolute right-0 top-full mt-2 z-50 w-56 rounded-xl bg-white border border-slate-200 shadow-lg py-1.5"
-                  >
-                    <div className="px-3 py-1.5 border-b border-slate-100">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                        Peran Ruang Kerja
-                      </p>
-                    </div>
-                    {canSwitchRole && onSwitchRole ? (
-                      <div className="p-1 space-y-0.5">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setOpenMenu(null);
-                            if (user.role !== "admin") onSwitchRole("admin");
-                          }}
-                          className={`cursor-pointer w-full px-2.5 py-2 rounded-lg flex items-center justify-between text-xs font-semibold transition-colors ${
-                            user.role === "admin"
-                              ? "bg-indigo-50 text-indigo-700"
-                              : "text-slate-700 hover:bg-slate-50"
-                          }`}
-                        >
-                          <span className="inline-flex items-center gap-2">
-                            <UserCog className="w-3.5 h-3.5" />
-                            <span>Administrator</span>
-                          </span>
-                          {user.role === "admin" && (
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setOpenMenu(null);
-                            if (user.role !== "guru") onSwitchRole("guru");
-                          }}
-                          className={`cursor-pointer w-full px-2.5 py-2 rounded-lg flex items-center justify-between text-xs font-semibold transition-colors ${
-                            user.role === "guru"
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "text-slate-700 hover:bg-slate-50"
-                          }`}
-                        >
-                          <span className="inline-flex items-center gap-2">
-                            <BookOpen className="w-3.5 h-3.5" />
-                            <span>Guru / Pengawas</span>
-                          </span>
-                          {user.role === "guru" && (
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="px-3 py-2 text-xs text-slate-600">
-                        <p className="font-semibold text-slate-900">
-                          {roleMeta.label}
-                        </p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Sesi terikat dengan akun resmi yang sedang masuk.
-                        </p>
-                      </div>
-                    )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          )}
+          {/* Role badge on Tablet & Desktop (bound to signed-in account) */}
+          <span
+            title={roleMeta.label}
+            className={`hidden sm:inline-flex h-10 px-3 rounded-lg border text-xs font-semibold items-center ${roleMeta.badgeClass}`}
+          >
+            {roleMeta.shortLabel}
+          </span>
 
           {/* Notifications Bell Dropdown */}
           {hasNotifications && (
@@ -552,50 +454,6 @@ export const AppHeader = memo(function AppHeader({
                         {roleMeta.label}
                       </p>
                     </div>
-
-                    {showRoleSwitcher && canSwitchRole && onSwitchRole && (
-                      <div className="sm:hidden p-1.5 border-b border-slate-100 space-y-0.5">
-                        <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Ganti Peran
-                        </p>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setOpenMenu(null);
-                            if (user.role !== "admin") onSwitchRole("admin");
-                          }}
-                          className={`cursor-pointer w-full px-2.5 py-2 rounded-lg flex items-center justify-between text-xs font-semibold ${
-                            user.role === "admin"
-                              ? "bg-indigo-50 text-indigo-700"
-                              : "text-slate-700 hover:bg-slate-50"
-                          }`}
-                        >
-                          <span>Administrator</span>
-                          {user.role === "admin" && (
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setOpenMenu(null);
-                            if (user.role !== "guru") onSwitchRole("guru");
-                          }}
-                          className={`cursor-pointer w-full px-2.5 py-2 rounded-lg flex items-center justify-between text-xs font-semibold ${
-                            user.role === "guru"
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "text-slate-700 hover:bg-slate-50"
-                          }`}
-                        >
-                          <span>Guru / Pengawas</span>
-                          {user.role === "guru" && (
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    )}
 
                     <div className="p-1 space-y-0.5">
                       {onOpenProfile && (

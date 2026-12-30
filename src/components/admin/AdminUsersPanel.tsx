@@ -2,9 +2,12 @@ import React, { Suspense, lazy, memo, useEffect, useMemo, useState } from 'react
 import {
   AlertTriangle,
   BookOpen,
+  CheckCircle2,
+  Copy,
   FileSpreadsheet,
   KeyRound,
   Layers,
+  Loader2,
   Plus,
   Search,
   Trash2,
@@ -14,6 +17,10 @@ import {
   X,
 } from 'lucide-react';
 import { useDebouncedValue } from '../../hooks/useDebounce';
+import {
+  CreateUserResult,
+  CreateUsersBatchResult,
+} from '../../store/useExamStore';
 import { GlobalSecurityConfig, UserAccount, UserRole } from '../../types';
 import {
   getAdminManagedClasses,
@@ -49,8 +56,12 @@ interface AdminUsersPanelProps {
   roleFilter: 'all' | UserRole;
   isLoading?: boolean;
   onSetRoleFilter: (role: 'all' | UserRole) => void;
-  onCreateUser: (payload: Omit<UserAccount, 'id' | 'createdAt' | 'active'>) => void;
-  onCreateUsersBatch: (payloads: Array<Omit<UserAccount, 'id' | 'createdAt' | 'active'>>) => number;
+  onCreateUser: (
+    payload: Omit<UserAccount, 'id' | 'createdAt' | 'active'>,
+  ) => Promise<CreateUserResult>;
+  onCreateUsersBatch: (
+    payloads: Array<Omit<UserAccount, 'id' | 'createdAt' | 'active'>>,
+  ) => Promise<CreateUsersBatchResult>;
   onUpdateTeacherAssignedClasses: (
     userId: string,
     assignedClasses: string[],
@@ -102,11 +113,18 @@ export const AdminUsersPanel = memo(function AdminUsersPanel({
   // Create User form state
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
-  const [newPassword, setNewPassword] = useState('password123');
   const [newRole, setNewRole] = useState<UserRole>('siswa');
   const [newIdentifier, setNewIdentifier] = useState('');
   const [newDept, setNewDept] = useState('');
   const [newTeacherClasses, setNewTeacherClasses] = useState<string[]>([]);
+  const [isCreating, setIsCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [createdAccountInfo, setCreatedAccountInfo] = useState<{
+    name: string;
+    email: string;
+    temporaryPassword: string;
+  } | null>(null);
+  const [copiedCreatedPassword, setCopiedCreatedPassword] = useState(false);
 
   const managedClasses = useMemo(
     () => getAdminManagedClasses(globalConfig),
@@ -152,38 +170,84 @@ export const AdminUsersPanel = memo(function AdminUsersPanel({
     setNewName('');
     setNewEmail('');
     setNewIdentifier('');
-    setNewDept(newRole === 'siswa' ? managedClasses[0] ?? 'XII IPA 1' : '');
+    setNewDept(newRole === 'siswa' ? managedClasses[0] ?? '' : '');
     setNewTeacherClasses([]);
+    setCreateError(null);
+    setIsCreating(false);
     setShowCreateModal(true);
   };
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim() || !newEmail.trim()) return;
-    const defaultDept =
-      newRole === 'siswa'
-        ? managedClasses[0] ?? 'XII IPA 1'
-        : newRole === 'guru'
-          ? 'Umum'
-          : 'Sistem IT';
+    if (isCreating) return;
+    const cleanName = newName.trim();
+    const cleanEmail = newEmail.trim().toLowerCase();
+    const cleanIdentifier = newIdentifier.trim();
+    const cleanDept = newDept.trim();
+    if (!cleanName || !cleanEmail) return;
+    if (!cleanIdentifier) {
+      setCreateError(
+        newRole === 'siswa'
+          ? 'NISN wajib diisi.'
+          : newRole === 'guru'
+            ? 'NIP wajib diisi.'
+            : 'Kode Staf wajib diisi.',
+      );
+      return;
+    }
+    if (!cleanDept) {
+      setCreateError(newRole === 'siswa' ? 'Kelas wajib diisi.' : 'Mata pelajaran / unit wajib diisi.');
+      return;
+    }
 
-    onCreateUser({
-      name: newName.trim(),
-      email: newEmail.trim().toLowerCase(),
-      password: newPassword || 'password123',
-      role: newRole,
-      identifier:
-        newIdentifier.trim() ||
-        (newRole === 'siswa' ? 'NISN 007000000' : newRole === 'guru' ? 'NIP 199000000' : 'ADM-NEW'),
-      departmentOrClass: newDept.trim() || defaultDept,
-      assignedClasses: newRole === 'guru' ? newTeacherClasses : undefined,
-    });
-    setNewName('');
-    setNewEmail('');
-    setNewIdentifier('');
-    setNewDept('');
-    setNewTeacherClasses([]);
-    setShowCreateModal(false);
+    setCreateError(null);
+    setIsCreating(true);
+    try {
+      const result = await onCreateUser({
+        name: cleanName,
+        email: cleanEmail,
+        password: '',
+        role: newRole,
+        identifier: cleanIdentifier,
+        departmentOrClass: cleanDept,
+        assignedClasses: newRole === 'guru' ? newTeacherClasses : undefined,
+      });
+      if (result.ok !== true) {
+        setCreateError('error' in result ? result.error : 'Gagal membuat akun pengguna di server.');
+        return;
+      }
+      setShowCreateModal(false);
+      setNewName('');
+      setNewEmail('');
+      setNewIdentifier('');
+      setNewDept('');
+      setNewTeacherClasses([]);
+      if (result.temporaryPassword) {
+        setCopiedCreatedPassword(false);
+        setCreatedAccountInfo({
+          name: cleanName,
+          email: cleanEmail,
+          temporaryPassword: result.temporaryPassword,
+        });
+      } else {
+        onShowToast(`Akun ${cleanEmail} berhasil dibuat di server.`);
+      }
+    } catch {
+      setCreateError('Terjadi kesalahan jaringan saat membuat akun. Silakan coba lagi.');
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
+  const handleCopyCreatedPassword = async () => {
+    if (!createdAccountInfo) return;
+    try {
+      await navigator.clipboard.writeText(createdAccountInfo.temporaryPassword);
+      setCopiedCreatedPassword(true);
+      setTimeout(() => setCopiedCreatedPassword(false), 2500);
+    } catch {
+      onShowToast('Gagal menyalin otomatis. Salin kata sandi secara manual.');
+    }
   };
 
   const handleAddManagedClass = () => {
@@ -755,7 +819,10 @@ export const AdminUsersPanel = memo(function AdminUsersPanel({
       {/* Create User Modal */}
       <AnimatedModal
         open={showCreateModal}
-        onClose={() => setShowCreateModal(false)}
+        onClose={() => {
+          if (!isCreating) setShowCreateModal(false);
+        }}
+        closeOnBackdrop={!isCreating}
         maxWidthClass="max-w-md"
         ariaLabel="Tambah Akun Baru"
       >
@@ -764,14 +831,15 @@ export const AdminUsersPanel = memo(function AdminUsersPanel({
           <button
             type="button"
             onClick={() => setShowCreateModal(false)}
+            disabled={isCreating}
             aria-label="Tutup modal"
-            className="p-2 rounded-lg text-slate-400 hover:bg-slate-100"
+            className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleCreateSubmit} className="p-6 space-y-4 overflow-y-auto">
+        <form onSubmit={(e) => void handleCreateSubmit(e)} className="p-6 space-y-4 overflow-y-auto">
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">Peran Akun</label>
             <AnimatedDropdown<UserRole>
@@ -786,7 +854,7 @@ export const AdminUsersPanel = memo(function AdminUsersPanel({
                   setNewDept((prev) =>
                     managedClasses.some((c) => c.toLowerCase() === prev.trim().toLowerCase())
                       ? prev
-                      : managedClasses[0] ?? 'XII IPA 1',
+                      : managedClasses[0] ?? '',
                   );
                 } else {
                   setNewDept('');
@@ -826,6 +894,7 @@ export const AdminUsersPanel = memo(function AdminUsersPanel({
               </label>
               <input
                 type="text"
+                required
                 value={newIdentifier}
                 onChange={(e) => setNewIdentifier(e.target.value)}
                 placeholder={newRole === 'siswa' ? 'NISN 007...' : 'NIP 199...'}
@@ -855,6 +924,7 @@ export const AdminUsersPanel = memo(function AdminUsersPanel({
               ) : (
                 <input
                   type="text"
+                  required
                   value={newDept}
                   onChange={(e) => setNewDept(e.target.value)}
                   placeholder={newRole === 'siswa' ? 'XII IPA 1' : 'Fisika'}
@@ -880,33 +950,100 @@ export const AdminUsersPanel = memo(function AdminUsersPanel({
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Kata Sandi Awal</label>
-            <input
-              type="text"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-200 text-sm font-mono focus:border-indigo-600 outline-none"
-            />
+          <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 leading-relaxed flex items-start gap-2.5">
+            <KeyRound className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              Server membuat <strong>kata sandi sementara acak</strong> secara otomatis. Kata sandi akan ditampilkan sekali setelah akun tersimpan dan pengguna wajib menggantinya saat login pertama.
+            </span>
           </div>
+
+          {createError && (
+            <p role="alert" className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2.5">
+              {createError}
+            </p>
+          )}
 
           <div className="pt-2 flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setShowCreateModal(false)}
-              className="px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100"
+              disabled={isCreating}
+              className="px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+              disabled={isCreating}
+              aria-busy={isCreating}
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold"
             >
-              <Plus className="w-4 h-4" />
-              <span>Simpan Pengguna</span>
+              {isCreating ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus className="w-4 h-4" aria-hidden="true" />
+              )}
+              <span>{isCreating ? 'Menyimpan...' : 'Simpan Pengguna'}</span>
             </button>
           </div>
         </form>
+      </AnimatedModal>
+
+      {/* One-Time Temporary Password Result Modal */}
+      <AnimatedModal
+        open={Boolean(createdAccountInfo)}
+        onClose={() => setCreatedAccountInfo(null)}
+        maxWidthClass="max-w-md"
+        ariaLabel="Kata Sandi Sementara Akun Baru"
+      >
+        {createdAccountInfo && (
+          <div className="p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-bold text-slate-900">Akun Berhasil Dibuat</h3>
+                <p className="text-xs text-slate-600 mt-0.5 break-all">
+                  {createdAccountInfo.name} &middot; {createdAccountInfo.email}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Kata Sandi Sementara
+              </p>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="font-mono text-lg font-bold text-slate-900 select-all break-all">
+                  {createdAccountInfo.temporaryPassword}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCreatedPassword()}
+                  className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+                >
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{copiedCreatedPassword ? 'Tersalin' : 'Salin'}</span>
+                </button>
+              </div>
+            </div>
+
+            <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3 leading-relaxed">
+              Simpan kata sandi ini sekarang — kata sandi <strong>tidak akan ditampilkan lagi</strong> setelah jendela ditutup. Pengguna akan dipaksa mengganti kata sandi saat login pertama.
+            </p>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setCreatedAccountInfo(null)}
+                className="px-5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
+              >
+                Selesai
+              </button>
+            </div>
+          </div>
+        )}
       </AnimatedModal>
 
       {/* Lazy-Loaded Bulk Import Users Modal */}

@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  INITIAL_ATTEMPTS,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_EXAMS,
-  INITIAL_GLOBAL_CONFIG,
-  INITIAL_USER_SESSIONS,
-  INITIAL_USERS,
-  STORAGE_KEYS,
-} from '../constants';
+import { INITIAL_GLOBAL_CONFIG } from '../constants';
 import {
   AdminManagedUserDetail,
   AdminPasswordResetResult,
@@ -22,7 +14,6 @@ import {
   PaginatedQuestionsResult,
   Question,
   QuestionDetailResult,
-  QuestionSummaryItem,
   QuestionType,
   ServerTrafficTelemetry,
   UserAccount,
@@ -58,15 +49,8 @@ import {
   getExamQuestionCount,
   getExamTotalPoints,
   isQuestionActive,
-  isQuestionAnswerCorrect,
   isQuestionAnswered,
 } from '../utils/questionMeta';
-import { buildBackupJsonAsync, buildBackupSqlAsync } from '../utils/workerClient';
-
-async function loadBcrypt() {
-  const mod = await import('bcryptjs');
-  return mod.default ?? mod;
-}
 
 export interface PlatformState {
   users: UserAccount[];
@@ -78,7 +62,7 @@ export interface PlatformState {
 }
 
 export interface DatabaseStatus {
-  mode: 'checking' | 'mysql' | 'local';
+  mode: 'checking' | 'mysql' | 'error';
   host?: string;
   port?: number;
   database?: string;
@@ -87,89 +71,31 @@ export interface DatabaseStatus {
 
 function getDefaultState(): PlatformState {
   return {
-    users: INITIAL_USERS,
-    exams: INITIAL_EXAMS,
-    attempts: INITIAL_ATTEMPTS,
-    auditLogs: INITIAL_AUDIT_LOGS,
-    userSessions: INITIAL_USER_SESSIONS,
+    users: [],
+    exams: [],
+    attempts: [],
+    auditLogs: [],
+    userSessions: [],
     globalConfig: INITIAL_GLOBAL_CONFIG,
   };
 }
 
-function loadState(): PlatformState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.STATE);
-    if (!raw) return getDefaultState();
-    const parsed = JSON.parse(raw) as Partial<PlatformState>;
-    if (!parsed.users || !parsed.exams || !parsed.attempts) {
-      return getDefaultState();
-    }
-    const normalizedExams: Exam[] = parsed.exams.map((rawExam) => {
-      const legacyExam = rawExam as Exam & { targetClass?: string };
-      const targetClasses =
-        Array.isArray(legacyExam.targetClasses) && legacyExam.targetClasses.length > 0
-          ? legacyExam.targetClasses
-          : legacyExam.targetClass
-            ? String(legacyExam.targetClass)
-                .split(',')
-                .map((c) => c.trim())
-                .filter(Boolean)
-            : ['XII IPA 1'];
-      const seedMatch = INITIAL_EXAMS.find((s) => s.id === legacyExam.id);
-      const hasScheduleProps =
-        Object.prototype.hasOwnProperty.call(legacyExam, 'scheduledDate') ||
-        Object.prototype.hasOwnProperty.call(legacyExam, 'scheduledStartTime');
-      return {
-        ...legacyExam,
-        targetClasses,
-        scheduledDate: hasScheduleProps
-          ? legacyExam.scheduledDate
-          : seedMatch?.scheduledDate,
-        scheduledStartTime: hasScheduleProps
-          ? legacyExam.scheduledStartTime
-          : seedMatch?.scheduledStartTime,
-      };
-    });
-
-    const normalizedUsers: UserAccount[] = parsed.users.map((rawUser) => {
-      if (rawUser.role !== 'guru') return rawUser;
-      if (Array.isArray(rawUser.assignedClasses)) return rawUser;
-      const seedUser = INITIAL_USERS.find((s) => s.id === rawUser.id);
-      return {
-        ...rawUser,
-        assignedClasses: seedUser?.assignedClasses ? [...seedUser.assignedClasses] : [],
-      };
-    });
-
-    const mergedGlobalConfig: GlobalSecurityConfig = {
-      ...INITIAL_GLOBAL_CONFIG,
-      ...(parsed.globalConfig ?? {}),
-      managedClasses:
-        parsed.globalConfig && Array.isArray(parsed.globalConfig.managedClasses)
-          ? normalizeClassList(parsed.globalConfig.managedClasses)
-          : INITIAL_GLOBAL_CONFIG.managedClasses,
-    };
-
-    return {
-      users: normalizedUsers,
-      exams: normalizedExams,
-      attempts: parsed.attempts,
-      auditLogs: parsed.auditLogs ?? INITIAL_AUDIT_LOGS,
-      userSessions: parsed.userSessions ?? INITIAL_USER_SESSIONS,
-      globalConfig: mergedGlobalConfig,
-    };
-  } catch {
-    return getDefaultState();
-  }
+export interface CreatedUserCredential {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  identifier: string;
+  temporaryPassword: string;
 }
 
-function loadCurrentUserId(): string | null {
-  try {
-    return localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID);
-  } catch {
-    return null;
-  }
-}
+export type CreateUserResult =
+  | { ok: true; temporaryPassword?: string }
+  | { ok: false; error: string };
+
+export type CreateUsersBatchResult =
+  | { ok: true; insertedCount: number; createdCredentials: CreatedUserCredential[] }
+  | { ok: false; error: string };
 
 const SESSION_ROLE_HINT_KEY = 'aura_session_role_hint_v1';
 const SESSION_PRESENCE_KEY = 'aura_has_session_v1';
@@ -271,23 +197,20 @@ async function apiRequest(
 }
 
 export function useExamStore() {
-  const [state, setState] = useState<PlatformState>(loadState);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(loadCurrentUserId);
+  const [state, setState] = useState<PlatformState>(getDefaultState);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [sessionRoleHint, setSessionRoleHint] = useState<UserRole | null>(loadSessionRoleHint);
   const [dbStatus, setDbStatus] = useState<DatabaseStatus>({ mode: 'checking' });
   const [authStatus, setAuthStatus] = useState<AuthStatus>('checking');
   const [isBootstrapping, setIsBootstrapping] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isSessionLoading, setIsSessionLoading] = useState<boolean>(false);
-  const mysqlEnabledRef = useRef(false);
   const hasHydratedSessionRef = useRef(false);
   const syncInFlightRef = useRef<Promise<void> | null>(null);
   // Bearer token held strictly in memory (never written to localStorage/sessionStorage)
   const authTokenRef = useRef<string | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
-  const currentUserIdRef = useRef(currentUserId);
-  currentUserIdRef.current = currentUserId;
 
   const updateSessionRoleHint = useCallback((role: UserRole | null) => {
     writeSessionRoleHint(role);
@@ -323,54 +246,101 @@ export function useExamStore() {
         try {
           const healthResult = await cachedRequest(
             'api:health',
-            async () => {
+            async (): Promise<
+              | {
+                  ok: true;
+                  health: {
+                    connected: boolean;
+                    host?: string;
+                    port?: number;
+                    database?: string;
+                    error?: string;
+                  };
+                }
+              | { ok: false; error: string }
+            > => {
               const healthRes = await apiRequest('/api/health');
               if (!healthRes || !healthRes.ok) {
-                return { ok: false as const };
+                return {
+                  ok: false,
+                  error: 'Backend Express / API server tidak dapat dihubungi. Pastikan layanan Node.js berjalan.',
+                };
               }
-              const health = (await healthRes.json()) as {
-                connected: boolean;
-                host: string;
-                port: number;
-                database: string;
-                error?: string;
-              };
-              return { ok: true as const, health };
+              try {
+                const health = (await healthRes.json()) as {
+                  connected?: unknown;
+                  host?: string;
+                  port?: number;
+                  database?: string;
+                  error?: string;
+                };
+                if (!health || typeof health.connected !== 'boolean') {
+                  return {
+                    ok: false,
+                    error:
+                      'Endpoint /api/health tidak mengembalikan status API yang valid (kemungkinan terkena fallback halaman HTML).',
+                  };
+                }
+                return {
+                  ok: true,
+                  health: {
+                    connected: health.connected,
+                    host: health.host,
+                    port: health.port,
+                    database: health.database,
+                    error: health.error,
+                  },
+                };
+              } catch {
+                return {
+                  ok: false,
+                  error: 'Respon /api/health bukan JSON valid. Pastikan backend Express aktif.',
+                };
+              }
             },
-            { ttlMs: 10_000, force, shouldCache: (r) => r.ok && r.health.connected },
+            { ttlMs: 5_000, force, shouldCache: (r) => 'health' in r && r.health.connected },
           );
 
-          if (!healthResult.ok) {
-            mysqlEnabledRef.current = false;
+          if (!('health' in healthResult) || !healthResult.health.connected) {
+            const errMsg =
+              'error' in healthResult
+                ? healthResult.error
+                : healthResult.health.error || 'Server MySQL belum terhubung ke backend.';
+            const meta: { host?: string; port?: number; database?: string } =
+              'health' in healthResult
+                ? {
+                    host: healthResult.health.host,
+                    port: healthResult.health.port,
+                    database: healthResult.health.database,
+                  }
+                : {};
             authTokenRef.current = null;
-            hasHydratedSessionRef.current = false;
-            setAuthStatus(currentUserIdRef.current ? 'authenticated' : 'unauthenticated');
             setDbStatusIfChanged({
-              mode: 'local',
-              database: 'aura_exam_browser',
-              error:
-                'Backend API / Server MySQL belum dijalankan (menggunakan penyimpanan lokal browser).',
+              mode: 'error',
+              ...meta,
+              error: errMsg,
             });
+            if (hasHydratedSessionRef.current) {
+              setAuthStatus('error');
+            } else {
+              hasHydratedSessionRef.current = false;
+              writeSessionPresenceHint(false);
+              updateSessionRoleHint(null);
+              setCurrentUserId(null);
+              setAuthStatus('unauthenticated');
+              setState((prev) => ({
+                users: [],
+                exams: [],
+                attempts: [],
+                auditLogs: [],
+                userSessions: [],
+                globalConfig: prev.globalConfig,
+              }));
+            }
             return;
           }
 
           const { health } = healthResult;
-          if (!health.connected) {
-            mysqlEnabledRef.current = false;
-            authTokenRef.current = null;
-            hasHydratedSessionRef.current = false;
-            setAuthStatus(currentUserIdRef.current ? 'authenticated' : 'unauthenticated');
-            setDbStatusIfChanged({
-              mode: 'local',
-              host: health.host,
-              port: health.port,
-              database: health.database,
-              error: health.error || 'Server MySQL belum terhubung.',
-            });
-            return;
-          }
-
-          mysqlEnabledRef.current = true;
 
           // Attempt to hydrate role-scoped session via memory Bearer token or HttpOnly session cookie.
           // Use /api/auth/me first to avoid an unnecessary 401 probe on /api/session/data for anonymous users.
@@ -480,7 +450,7 @@ export function useExamStore() {
               setAuthStatus('unauthenticated');
             } else if (!authCheck.ok) {
               // Cannot confirm auth status (network/server error). Avoid false logout.
-              if (hasSessionPresenceHint && currentUserIdRef.current) {
+              if (hasSessionPresenceHint) {
                 setAuthStatus('error');
               } else {
                 setAuthStatus('unauthenticated');
@@ -554,42 +524,14 @@ export function useExamStore() {
   );
 
   useEffect(() => {
+    try {
+      window.localStorage.removeItem('aura_exambrowser_state_v2');
+      window.localStorage.removeItem('aura_exambrowser_current_user_v2');
+    } catch {
+      // ignore storage cleanup errors
+    }
     void syncFromMysql(false);
   }, [syncFromMysql]);
-
-  // Cross-tab sync applies only in local fallback mode (MySQL syncs via authenticated API)
-  useEffect(() => {
-    const handleStorage = (event: StorageEvent) => {
-      if (isBootstrapping || mysqlEnabledRef.current) return;
-      if (event.key === STORAGE_KEYS.STATE && event.newValue) {
-        setState(loadState());
-      }
-    };
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
-  }, [isBootstrapping]);
-
-  useEffect(() => {
-    if (isBootstrapping || mysqlEnabledRef.current) return;
-    try {
-      localStorage.setItem(STORAGE_KEYS.STATE, JSON.stringify(state));
-    } catch (e) {
-      console.error('Failed to persist state:', e);
-    }
-  }, [isBootstrapping, state]);
-
-  useEffect(() => {
-    if (isBootstrapping || mysqlEnabledRef.current) return;
-    try {
-      if (currentUserId) {
-        localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, currentUserId);
-      } else {
-        localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
-      }
-    } catch (e) {
-      console.error('Failed to persist current user:', e);
-    }
-  }, [isBootstrapping, currentUserId]);
 
   const currentUser = useMemo(
     () => state.users.find((u) => u.id === currentUserId && u.active) ?? null,
@@ -630,389 +572,219 @@ export function useExamStore() {
     return 'Web Browser';
   };
 
-  const recordLoginSession = useCallback((user: UserAccount) => {
-    const now = new Date().toISOString();
-    const deviceInfo = detectDeviceLabel();
-    const sessionEntry: UserLoginSession = {
-      userId: user.id,
-      userName: user.name,
-      userEmail: user.email,
-      userRole: user.role,
-      identifier: user.identifier,
-      departmentOrClass: user.departmentOrClass,
-      status: 'online',
-      loginAt: now,
-      lastActiveAt: now,
-      deviceInfo,
-    };
-
-    setState((prev) => ({
-      ...prev,
-      userSessions: [
-        sessionEntry,
-        ...prev.userSessions.filter((s) => s.userId !== user.id),
-      ],
-      auditLogs: appendAudit(
-        prev.auditLogs,
-        { id: user.id, name: user.name, role: user.role },
-        'USER_LOGIN',
-        `Masuk ke portal (${deviceInfo})`,
-      ),
-    }));
-  }, []);
-
   const loginWithCredentials = useCallback(
     async (
       email: string,
       password: string,
     ): Promise<{ ok: true; user: UserAccount } | { ok: false; error: string }> => {
-      if (mysqlEnabledRef.current) {
-        const deviceInfo = detectDeviceLabel();
-        const res = await apiRequest('/api/auth/login', {
-          method: 'POST',
-          body: JSON.stringify({ email, password, deviceInfo }),
-        });
-        if (!res) {
-          return {
-            ok: false,
-            error: 'Tidak dapat menghubungi server. Periksa koneksi jaringan Anda.',
-          };
-        }
-        let payload: {
-          ok: boolean;
-          token?: string;
-          user?: UserAccount;
-          globalConfig?: GlobalSecurityConfig;
-          error?: string;
-        } = { ok: false };
-        try {
-          payload = await res.json();
-        } catch {
-          return { ok: false, error: 'Respon server tidak valid.' };
-        }
-        if (!res.ok || !payload.ok || !payload.token || !payload.user) {
-          return {
-            ok: false,
-            error:
-              payload.error ||
-              'Email atau kata sandi salah. Silakan periksa kembali dan coba lagi.',
-          };
-        }
-
-        authTokenRef.current = payload.token;
-        writeSessionPresenceHint(true);
-        invalidateApiCache('api:session:data');
-        invalidateApiCache('api:auth:me');
-        updateSessionRoleHint(payload.user.role);
-        setCurrentUserId(payload.user.id);
-        setAuthStatus('authenticated');
-        setState((prev) => ({
-          ...prev,
-          users: [payload.user!],
-          globalConfig: payload.globalConfig ?? prev.globalConfig,
-        }));
-        setIsSessionLoading(true);
-
-        try {
-          const sessionResult = await cachedRequest<
-            PlatformState | { __unauthorized: true } | null
-          >(
-            'api:session:data',
-            async () => {
-              const sessionRes = await apiRequest('/api/session/data', undefined, payload.token);
-              if (sessionRes && sessionRes.ok) {
-                const sessionPayload = (await sessionRes.json()) as {
-                  ok: boolean;
-                  data?: PlatformState;
-                };
-                if (sessionPayload.ok && sessionPayload.data) {
-                  return sessionPayload.data;
-                }
-              }
-              if (sessionRes && (sessionRes.status === 401 || sessionRes.status === 403)) {
-                return { __unauthorized: true as const };
-              }
-              return null;
-            },
-            { ttlMs: 10_000, force: true, shouldCache: (data) => Boolean(data && !(data as any).__unauthorized) },
-          );
-          if (sessionResult && !(sessionResult as any).__unauthorized) {
-            hasHydratedSessionRef.current = true;
-            setState(sessionResult as PlatformState);
-            setAuthStatus('authenticated');
-          } else if (sessionResult && (sessionResult as any).__unauthorized) {
-            authTokenRef.current = null;
-            hasHydratedSessionRef.current = false;
-            writeSessionPresenceHint(false);
-            updateSessionRoleHint(null);
-            setCurrentUserId(null);
-            setAuthStatus('unauthenticated');
-            return { ok: false, error: 'Sesi login tidak valid. Silakan coba masuk kembali.' };
-          }
-        } finally {
-          setIsSessionLoading(false);
-        }
-        return { ok: true, user: payload.user };
-      }
-
-      await new Promise((resolve) => window.setTimeout(resolve, 350));
-
-      const normalizedIdentifier = email.trim().toLowerCase();
-      const matched = stateRef.current.users.find(
-        (u) =>
-          u.email.toLowerCase() === normalizedIdentifier ||
-          (u.username || '').toLowerCase() === normalizedIdentifier,
-      );
-      if (!matched) {
+      const deviceInfo = detectDeviceLabel();
+      const res = await apiRequest('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password, deviceInfo }),
+      });
+      if (!res) {
         return {
           ok: false,
-          error: 'Email atau kata sandi salah. Silakan periksa kembali dan coba lagi.',
+          error: 'Tidak dapat menghubungi server. Periksa koneksi jaringan Anda.',
         };
       }
-      if (matched.rateLimitLocked) {
+      let payload: {
+        ok: boolean;
+        token?: string;
+        user?: UserAccount;
+        globalConfig?: GlobalSecurityConfig;
+        error?: string;
+      } = { ok: false };
+      try {
+        payload = await res.json();
+      } catch {
+        return { ok: false, error: 'Respon server tidak valid.' };
+      }
+      if (!res.ok || !payload.ok || !payload.token || !payload.user) {
         return {
           ok: false,
           error:
-            'Terlalu banyak percobaan login gagal. Akun terkunci sementara; hubungi Administrator untuk membuka kunci.',
+            payload.error ||
+            'Email atau kata sandi salah. Silakan periksa kembali dan coba lagi.',
         };
       }
-      const storedLocalPass = matched.password || '';
-      const isHashedLocal =
-        storedLocalPass.startsWith('$2a$') ||
-        storedLocalPass.startsWith('$2b$') ||
-        storedLocalPass.startsWith('$2y$');
-      const passwordMatches = isHashedLocal
-        ? await (await loadBcrypt()).compare(password, storedLocalPass)
-        : storedLocalPass === password;
-      if (!passwordMatches) {
-        const nextFailed = (matched.failedLoginAttempts ?? 0) + 1;
-        const shouldLock = nextFailed >= 5;
-        setState((prev) => ({
-          ...prev,
-          users: prev.users.map((u) =>
-            u.id === matched.id
-              ? {
-                  ...u,
-                  failedLoginAttempts: nextFailed,
-                  rateLimitLocked: shouldLock,
-                  rateLimitRemainingSeconds: shouldLock ? 900 : 0,
-                }
-              : u,
-          ),
-        }));
-        return {
-          ok: false,
-          error: shouldLock
-            ? 'Terlalu banyak percobaan login gagal (5 kali). Akun terkunci sementara; hubungi Administrator untuk pemulihan akses.'
-            : 'Email atau kata sandi salah. Silakan periksa kembali dan coba lagi.',
-        };
-      }
-      if (!matched.active) {
-        return { ok: false, error: 'Akun Anda sedang dinonaktifkan oleh Administrator.' };
-      }
-      if (stateRef.current.globalConfig.maintenanceMode && matched.role !== 'admin') {
-        return {
-          ok: false,
-          error: 'Sistem sedang dalam Mode Pemeliharaan. Hanya Admin yang dapat masuk.',
-        };
-      }
-      const clearedUser: UserAccount = {
-        ...matched,
-        failedLoginAttempts: 0,
-        rateLimitLocked: false,
-        rateLimitRemainingSeconds: 0,
-      };
-      if (matched.failedLoginAttempts || matched.rateLimitLocked) {
-        setState((prev) => ({
-          ...prev,
-          users: prev.users.map((u) => (u.id === matched.id ? clearedUser : u)),
-        }));
-      }
-      updateSessionRoleHint(clearedUser.role);
-      setCurrentUserId(clearedUser.id);
-      recordLoginSession(clearedUser);
-      return { ok: true, user: clearedUser };
-    },
-    [recordLoginSession, updateSessionRoleHint],
-  );
 
-  const loginAsUser = useCallback(
-    (userId: string): { ok: true } | { ok: false; error: string } => {
-      if (mysqlEnabledRef.current) {
-        return {
-          ok: false,
-          error:
-            'Akses cepat demo dinonaktifkan pada server MySQL. Masuk menggunakan email dan kata sandi resmi.',
-        };
+      authTokenRef.current = payload.token;
+      writeSessionPresenceHint(true);
+      invalidateApiCache('api:session:data');
+      invalidateApiCache('api:auth:me');
+      updateSessionRoleHint(payload.user.role);
+      setCurrentUserId(payload.user.id);
+      setAuthStatus('authenticated');
+      setState((prev) => ({
+        ...prev,
+        users: [payload.user!],
+        globalConfig: payload.globalConfig ?? prev.globalConfig,
+      }));
+      setIsSessionLoading(true);
+
+      try {
+        const sessionResult = await cachedRequest<
+          PlatformState | { __unauthorized: true } | null
+        >(
+          'api:session:data',
+          async () => {
+            const sessionRes = await apiRequest('/api/session/data', undefined, payload.token);
+            if (sessionRes && sessionRes.ok) {
+              const sessionPayload = (await sessionRes.json()) as {
+                ok: boolean;
+                data?: PlatformState;
+              };
+              if (sessionPayload.ok && sessionPayload.data) {
+                return sessionPayload.data;
+              }
+            }
+            if (sessionRes && (sessionRes.status === 401 || sessionRes.status === 403)) {
+              return { __unauthorized: true as const };
+            }
+            return null;
+          },
+          { ttlMs: 10_000, force: true, shouldCache: (data) => Boolean(data && !(data as any).__unauthorized) },
+        );
+        if (sessionResult && !(sessionResult as any).__unauthorized) {
+          hasHydratedSessionRef.current = true;
+          setState(sessionResult as PlatformState);
+          setAuthStatus('authenticated');
+        } else if (sessionResult && (sessionResult as any).__unauthorized) {
+          authTokenRef.current = null;
+          hasHydratedSessionRef.current = false;
+          writeSessionPresenceHint(false);
+          updateSessionRoleHint(null);
+          setCurrentUserId(null);
+          setAuthStatus('unauthenticated');
+          return { ok: false, error: 'Sesi login tidak valid. Silakan coba masuk kembali.' };
+        } else {
+          void syncFromMysql(true);
+        }
+      } finally {
+        setIsSessionLoading(false);
       }
-      const matched = stateRef.current.users.find((u) => u.id === userId);
-      if (!matched || !matched.active) {
-        return { ok: false, error: 'Akun demo tidak tersedia atau sedang nonaktif.' };
-      }
-      if (stateRef.current.globalConfig.maintenanceMode && matched.role !== 'admin') {
-        return { ok: false, error: 'Mode Pemeliharaan aktif. Hanya Admin yang dapat masuk.' };
-      }
-      updateSessionRoleHint(matched.role);
-      setCurrentUserId(matched.id);
-      recordLoginSession(matched);
-      return { ok: true };
+      return { ok: true, user: payload.user };
     },
-    [recordLoginSession, updateSessionRoleHint],
+    [updateSessionRoleHint, syncFromMysql],
   );
 
   const logout = useCallback(() => {
-    const leavingId = currentUserIdRef.current;
+    void apiRequest('/api/auth/logout', { method: 'POST' }, authTokenRef.current);
     clearAllApiCache();
     writeSessionPresenceHint(false);
     updateSessionRoleHint(null);
-    if (mysqlEnabledRef.current) {
-      void authedApiRequest('/api/auth/logout', { method: 'POST' });
-      authTokenRef.current = null;
-      hasHydratedSessionRef.current = false;
-      setIsSessionLoading(false);
-      setCurrentUserId(null);
-      setAuthStatus('unauthenticated');
-      setState((prev) => ({
-        users: [],
-        exams: [],
-        attempts: [],
-        auditLogs: [],
-        userSessions: [],
-        globalConfig: prev.globalConfig,
-      }));
-      return;
-    }
-
-    if (leavingId) {
-      const now = new Date().toISOString();
-      setState((prev) => ({
-        ...prev,
-        userSessions: prev.userSessions.map((s) =>
-          s.userId === leavingId ? { ...s, status: 'offline', lastActiveAt: now } : s,
-        ),
-      }));
-    }
+    authTokenRef.current = null;
+    hasHydratedSessionRef.current = false;
+    setIsSessionLoading(false);
     setCurrentUserId(null);
-  }, [authedApiRequest, updateSessionRoleHint]);
+    setAuthStatus('unauthenticated');
+    setState((prev) => ({
+      users: [],
+      exams: [],
+      attempts: [],
+      auditLogs: [],
+      userSessions: [],
+      globalConfig: prev.globalConfig,
+    }));
+  }, [updateSessionRoleHint]);
 
   // --- Admin Actions ---
 
   const createUser = useCallback(
-    (payload: Omit<UserAccount, 'id' | 'createdAt' | 'active'>) => {
+    async (
+      payload: Omit<UserAccount, 'id' | 'createdAt' | 'active'>,
+    ): Promise<CreateUserResult> => {
       const actor = currentUserRef.current;
-      if (!actor || actor.role !== 'admin') return;
-      const managedSet = new Set(
-        getAdminManagedClasses(stateRef.current.globalConfig).map((c) => c.toLowerCase()),
-      );
-      const managedLookup = new Map(
-        getAdminManagedClasses(stateRef.current.globalConfig).map((c) => [c.toLowerCase(), c]),
-      );
-      const assignedClasses =
-        payload.role === 'guru'
-          ? normalizeClassList(payload.assignedClasses ?? [])
-              .filter((c) => managedSet.has(c.toLowerCase()))
-              .map((c) => managedLookup.get(c.toLowerCase())!)
-          : undefined;
-      const newUser: UserAccount = {
-        ...payload,
-        assignedClasses,
-        id: `usr-${payload.role}-${Date.now()}`,
-        active: true,
-        createdAt: new Date().toISOString(),
-      };
-      setState((prev) => ({
-        ...prev,
-        users: [newUser, ...prev.users],
-        auditLogs: appendAudit(
-          prev.auditLogs,
-          actor,
-          'USER_CREATED',
-          `Menambahkan ${newUser.role.toUpperCase()}: ${newUser.name} (${newUser.email})`,
-        ),
-      }));
-      if (mysqlEnabledRef.current) {
-        invalidateApiCache('api:session:data');
-        void authedApiRequest('/api/users', {
-          method: 'POST',
-          body: JSON.stringify({
-            ...newUser,
-            actor: { id: actor.id, name: actor.name, role: actor.role },
-          }),
-        });
+      if (!actor || actor.role !== 'admin') {
+        return { ok: false, error: 'Hanya Administrator yang dapat membuat akun baru.' };
       }
+      const res = await authedApiRequest('/api/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...payload,
+          password: '',
+          actor: { id: actor.id, name: actor.name, role: actor.role },
+        }),
+      });
+      if (!res) {
+        return { ok: false, error: 'Tidak dapat menghubungi server saat membuat akun pengguna.' };
+      }
+      const result = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        temporaryPassword?: string;
+        error?: string;
+      };
+      if (!res.ok || !result.ok) {
+        void syncFromMysql(true);
+        return {
+          ok: false,
+          error: result.error || 'Gagal membuat akun pengguna di server. Periksa data dan coba lagi.',
+        };
+      }
+      invalidateApiCache('api:session:data');
+      await syncFromMysql(true);
+      return { ok: true, temporaryPassword: result.temporaryPassword };
     },
-    [authedApiRequest],
+    [authedApiRequest, syncFromMysql],
   );
 
   const createUsersBatch = useCallback(
-    (payloads: Array<Omit<UserAccount, 'id' | 'createdAt' | 'active'>>): number => {
+    async (
+      payloads: Array<Omit<UserAccount, 'id' | 'createdAt' | 'active'>>,
+    ): Promise<CreateUsersBatchResult> => {
       const actor = currentUserRef.current;
-      if (!actor || actor.role !== 'admin' || payloads.length === 0) return 0;
-      const existingEmails = new Set(
-        stateRef.current.users.map((u) => u.email.trim().toLowerCase()),
-      );
-      const managedLookup = new Map(
-        getAdminManagedClasses(stateRef.current.globalConfig).map((c) => [c.toLowerCase(), c]),
-      );
-      const seenEmails = new Set<string>();
-      const stamp = Date.now();
-      const newUsers: UserAccount[] = [];
-
-      payloads.forEach((p, idx) => {
-        const email = p.email.trim().toLowerCase();
-        if (!email || existingEmails.has(email) || seenEmails.has(email)) return;
-        seenEmails.add(email);
-        const assignedClasses =
-          p.role === 'guru'
-            ? normalizeClassList(p.assignedClasses ?? [])
-                .map((c) => managedLookup.get(c.toLowerCase()))
-                .filter((c): c is string => Boolean(c))
-            : undefined;
-        newUsers.push({
-          ...p,
-          assignedClasses,
-          email,
-          id: `usr-${p.role}-${stamp}-${idx}`,
-          active: true,
-          createdAt: new Date().toISOString(),
-        });
-      });
-
-      if (newUsers.length === 0) return 0;
-
-      const siswaCount = newUsers.filter((u) => u.role === 'siswa').length;
-      const guruCount = newUsers.filter((u) => u.role === 'guru').length;
-      const summaryParts: string[] = [];
-      if (siswaCount > 0) summaryParts.push(`${siswaCount} Siswa`);
-      if (guruCount > 0) summaryParts.push(`${guruCount} Guru`);
-      const summaryText = summaryParts.join(' & ') || `${newUsers.length} Pengguna`;
-
-      setState((prev) => ({
-        ...prev,
-        users: [...newUsers, ...prev.users],
-        auditLogs: appendAudit(
-          prev.auditLogs,
-          actor,
-          'USERS_IMPORTED',
-          `Import massal ${summaryText} (${newUsers.length} akun baru)`,
-        ),
-      }));
-
-      if (mysqlEnabledRef.current) {
-        invalidateApiCache('api:session:data');
-        void authedApiRequest('/api/users/batch', {
-          method: 'POST',
-          body: JSON.stringify({
-            users: newUsers,
-            summaryText,
-            actor: { id: actor.id, name: actor.name, role: actor.role },
-          }),
-        });
+      if (!actor || actor.role !== 'admin') {
+        return { ok: false, error: 'Hanya Administrator yang dapat mengimpor akun pengguna.' };
       }
-
-      return newUsers.length;
+      if (!Array.isArray(payloads) || payloads.length === 0) {
+        return { ok: false, error: 'Tidak ada baris pengguna valid untuk diimpor.' };
+      }
+      const normalized = payloads.map((p) => ({
+        name: p.name.trim(),
+        username: (p.username || '').trim().toLowerCase() || undefined,
+        email: p.email.trim().toLowerCase(),
+        password: '',
+        role: p.role,
+        identifier: p.identifier.trim(),
+        departmentOrClass: p.departmentOrClass.trim(),
+        assignedClasses: p.assignedClasses,
+        additionalSubjects: p.additionalSubjects,
+      }));
+      const res = await authedApiRequest('/api/users/batch', {
+        method: 'POST',
+        body: JSON.stringify({
+          users: normalized,
+          summaryText: `${normalized.length} pengguna`,
+          actor: { id: actor.id, name: actor.name, role: actor.role },
+        }),
+      });
+      if (!res) {
+        return { ok: false, error: 'Tidak dapat menghubungi server saat impor massal pengguna.' };
+      }
+      const result = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        insertedCount?: number;
+        createdCredentials?: CreatedUserCredential[];
+        error?: string;
+      };
+      if (!res.ok || !result.ok) {
+        void syncFromMysql(true);
+        return {
+          ok: false,
+          error: result.error || 'Impor massal pengguna gagal diproses server.',
+        };
+      }
+      invalidateApiCache('api:session:data');
+      await syncFromMysql(true);
+      const createdCredentials = result.createdCredentials ?? [];
+      return {
+        ok: true,
+        insertedCount: typeof result.insertedCount === 'number' ? result.insertedCount : createdCredentials.length,
+        createdCredentials,
+      };
     },
-    [authedApiRequest],
+    [authedApiRequest, syncFromMysql],
   );
 
   const updateTeacherAssignedClasses = useCallback(
@@ -1044,54 +816,38 @@ export function useExamStore() {
         if (!canonical.includes(match)) canonical.push(match);
       }
 
-      if (mysqlEnabledRef.current) {
-        const res = await authedApiRequest(`/api/users/${userId}/assigned-classes`, {
-          method: 'PATCH',
-          body: JSON.stringify({ assignedClasses: canonical }),
-        });
-        if (!res) {
-          return { ok: false, error: 'Tidak dapat menghubungi server untuk menyimpan penugasan kelas.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          assignedClasses?: string[];
-          error?: string;
-        };
-        if (!res.ok || !payload.ok) {
-          return { ok: false, error: payload.error || 'Gagal memperbarui penugasan kelas guru.' };
-        }
-        const savedClasses = Array.isArray(payload.assignedClasses)
-          ? payload.assignedClasses
-          : canonical;
-        invalidateApiCache('api:session:data');
-        setState((prev) => ({
-          ...prev,
-          users: prev.users.map((u) =>
-            u.id === userId ? { ...u, assignedClasses: savedClasses } : u,
-          ),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            actor,
-            'TEACHER_CLASSES_ASSIGNED',
-            `Menetapkan ${savedClasses.length} kelas (${savedClasses.join(', ') || 'Kosong'}) untuk ${target.name}`,
-          ),
-        }));
-        return { ok: true, assignedClasses: savedClasses };
+      const res = await authedApiRequest(`/api/users/${userId}/assigned-classes`, {
+        method: 'PATCH',
+        body: JSON.stringify({ assignedClasses: canonical }),
+      });
+      if (!res) {
+        return { ok: false, error: 'Tidak dapat menghubungi server untuk menyimpan penugasan kelas.' };
       }
-
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        assignedClasses?: string[];
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        return { ok: false, error: payload.error || 'Gagal memperbarui penugasan kelas guru.' };
+      }
+      const savedClasses = Array.isArray(payload.assignedClasses)
+        ? payload.assignedClasses
+        : canonical;
+      invalidateApiCache('api:session:data');
       setState((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
-          u.id === userId ? { ...u, assignedClasses: canonical } : u,
+          u.id === userId ? { ...u, assignedClasses: savedClasses } : u,
         ),
         auditLogs: appendAudit(
           prev.auditLogs,
           actor,
           'TEACHER_CLASSES_ASSIGNED',
-          `Menetapkan ${canonical.length} kelas (${canonical.join(', ') || 'Kosong'}) untuk ${target.name}`,
+          `Menetapkan ${savedClasses.length} kelas (${savedClasses.join(', ') || 'Kosong'}) untuk ${target.name}`,
         ),
       }));
-      return { ok: true, assignedClasses: canonical };
+      return { ok: true, assignedClasses: savedClasses };
     },
     [authedApiRequest],
   );
@@ -1116,19 +872,19 @@ export function useExamStore() {
         ),
       }));
 
-      if (mysqlEnabledRef.current) {
-        invalidateApiCache('api:session:data');
-        void authedApiRequest(`/api/users/${userId}/toggle`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            active: nextActive,
-            targetLabel: `${target.name} (${target.role})`,
-            actor: { id: actor.id, name: actor.name, role: actor.role },
-          }),
-        });
-      }
+      invalidateApiCache('api:session:data');
+      void authedApiRequest(`/api/users/${userId}/toggle`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          active: nextActive,
+          targetLabel: `${target.name} (${target.role})`,
+          actor: { id: actor.id, name: actor.name, role: actor.role },
+        }),
+      }).then((res) => {
+        if (!res || !res.ok) void syncFromMysql(true);
+      });
     },
-    [authedApiRequest],
+    [authedApiRequest, syncFromMysql],
   );
 
   const deleteUser = useCallback(
@@ -1142,23 +898,21 @@ export function useExamStore() {
         return { ok: false, error: 'Akun pengguna tidak ditemukan.' };
       }
 
-      if (mysqlEnabledRef.current) {
-        const res = await authedApiRequest(`/api/users/${userId}`, { method: 'DELETE' });
-        if (!res) {
-          return { ok: false, error: 'Tidak dapat menghubungi server saat menghapus pengguna.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          error?: string;
-        };
-        if (!res.ok || !payload.ok) {
-          return {
-            ok: false,
-            error: payload.error || 'Pengguna tidak dapat dihapus karena masih terkait data ujian.',
-          };
-        }
-        invalidateApiCache('api:session:data');
+      const res = await authedApiRequest(`/api/users/${userId}`, { method: 'DELETE' });
+      if (!res) {
+        return { ok: false, error: 'Tidak dapat menghubungi server saat menghapus pengguna.' };
       }
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        return {
+          ok: false,
+          error: payload.error || 'Pengguna tidak dapat dihapus karena masih terkait data ujian.',
+        };
+      }
+      invalidateApiCache('api:session:data');
 
       setState((prev) => ({
         ...prev,
@@ -1201,38 +955,23 @@ export function useExamStore() {
         ),
       }));
 
-      if (mysqlEnabledRef.current) {
-        invalidateApiCache('api:session:data');
-        invalidateApiCache('api:public-config');
-        invalidateApiCache('api:admin:traffic');
-        void authedApiRequest('/api/config/global', {
-          method: 'PATCH',
-          body: JSON.stringify({
-            ...merged,
-            actor: { id: actor.id, name: actor.name, role: actor.role },
-          }),
-        }).then((res) => {
-          if (res && !res.ok) {
-            void syncFromMysql(true);
-          }
-        });
-      }
+      invalidateApiCache('api:session:data');
+      invalidateApiCache('api:public-config');
+      invalidateApiCache('api:admin:traffic');
+      void authedApiRequest('/api/config/global', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          ...merged,
+          actor: { id: actor.id, name: actor.name, role: actor.role },
+        }),
+      }).then((res) => {
+        if (!res || !res.ok) {
+          void syncFromMysql(true);
+        }
+      });
     },
     [authedApiRequest, syncFromMysql],
   );
-
-  const resetDemoData = useCallback(() => {
-    if (mysqlEnabledRef.current) {
-      clearAllApiCache();
-      void authedApiRequest('/api/admin/reset-demo', { method: 'POST' }).then(() =>
-        syncFromMysql(true),
-      );
-      return;
-    }
-    const fresh = getDefaultState();
-    setState(fresh);
-    setCurrentUserId(null);
-  }, [syncFromMysql, authedApiRequest]);
 
   // --- Guru / Exam Management Actions ---
 
@@ -1246,75 +985,68 @@ export function useExamStore() {
       const actor = currentUserRef.current;
       if (!actor || (actor.role !== 'guru' && actor.role !== 'admin')) return [];
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const myExams = await cachedRequest(
-          `api:exams:mine:${actor.id}`,
-          async (): Promise<Exam[]> => {
-            const res = await authedApiRequest('/api/exams/mine');
-            if (!res || !res.ok) {
-              return stateRef.current.exams.filter((e) => e.createdBy === actor.id);
-            }
-            const payload = (await res.json()) as {
-              ok: boolean;
-              ownerId?: string;
-              exams?: Exam[];
-            };
-            if (!payload.ok || !Array.isArray(payload.exams)) {
-              return stateRef.current.exams.filter((e) => e.createdBy === actor.id);
-            }
-            const expectedOwner = payload.ownerId || actor.id;
-            return payload.exams.filter((e) => e.createdBy === expectedOwner);
-          },
-          { ttlMs: 10_000, force },
-        );
-
-        // Keep local exams cache synchronized with authoritative server metadata for owned exams
-        setState((prev) => {
-          const mineMap = new Map(myExams.map((e) => [e.id, e]));
-          let changed = false;
-          const merged = prev.exams.map((e) => {
-            const fresh = mineMap.get(e.id);
-            if (!fresh) return e;
-            if (
-              e.title !== fresh.title ||
-              e.subject !== fresh.subject ||
-              e.status !== fresh.status ||
-              e.token !== fresh.token ||
-              e.attemptCount !== fresh.attemptCount ||
-              e.questionCount !== fresh.questionCount
-            ) {
-              changed = true;
-              return {
-                ...fresh,
-                questions: e.questions.length > 0 ? e.questions : fresh.questions,
-              };
-            }
-            return e;
-          });
-          for (const fresh of myExams) {
-            if (!merged.some((e) => e.id === fresh.id)) {
-              changed = true;
-              merged.unshift(fresh);
-            }
+      const myExams = await cachedRequest(
+        `api:exams:mine:${actor.id}`,
+        async (): Promise<Exam[]> => {
+          const res = await authedApiRequest('/api/exams/mine');
+          if (!res || !res.ok) {
+            return stateRef.current.exams.filter((e) => e.createdBy === actor.id);
           }
-          return changed ? { ...prev, exams: merged } : prev;
+          const payload = (await res.json()) as {
+            ok: boolean;
+            ownerId?: string;
+            exams?: Exam[];
+          };
+          if (!payload.ok || !Array.isArray(payload.exams)) {
+            return stateRef.current.exams.filter((e) => e.createdBy === actor.id);
+          }
+          const expectedOwner = payload.ownerId || actor.id;
+          return payload.exams.filter((e) => e.createdBy === expectedOwner);
+        },
+        { ttlMs: 10_000, force },
+      );
+
+      // Keep local exams cache synchronized with authoritative server metadata for owned exams
+      setState((prev) => {
+        const mineMap = new Map(myExams.map((e) => [e.id, e]));
+        let changed = false;
+        const merged = prev.exams.map((e) => {
+          const fresh = mineMap.get(e.id);
+          if (!fresh) return e;
+          if (
+            e.title !== fresh.title ||
+            e.subject !== fresh.subject ||
+            e.status !== fresh.status ||
+            e.token !== fresh.token ||
+            e.attemptCount !== fresh.attemptCount ||
+            e.questionCount !== fresh.questionCount
+          ) {
+            changed = true;
+            return {
+              ...fresh,
+              questions: e.questions.length > 0 ? e.questions : fresh.questions,
+            };
+          }
+          return e;
         });
+        for (const fresh of myExams) {
+          if (!merged.some((e) => e.id === fresh.id)) {
+            changed = true;
+            merged.unshift(fresh);
+          }
+        }
+        return changed ? { ...prev, exams: merged } : prev;
+      });
 
-        return myExams;
-      }
-
-      return stateRef.current.exams
-        .filter((e) => e.createdBy === actor.id)
-        .map((e) => ({
-          ...e,
-          attemptCount: stateRef.current.attempts.filter((a) => a.examId === e.id).length,
-        }));
+      return myExams;
     },
     [authedApiRequest],
   );
 
   const createExam = useCallback(
-    (examData: Omit<Exam, 'id' | 'createdAt' | 'createdBy' | 'teacherName' | 'questions'>) => {
+    async (
+      examData: Omit<Exam, 'id' | 'createdAt' | 'createdBy' | 'teacherName' | 'questions'>,
+    ): Promise<string> => {
       const actor = currentUserRef.current;
       if (!actor || (actor.role !== 'admin' && actor.role !== 'guru')) return '';
       const validation = validateExamTargetClassesForUser(
@@ -1326,7 +1058,7 @@ export function useExamStore() {
         return '';
       }
 
-      const newId = `exam-${Date.now()}`;
+      const newId = `exam-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const newExam: Exam = {
         ...examData,
         targetClasses: validation.classes,
@@ -1339,9 +1071,40 @@ export function useExamStore() {
         attemptCount: 0,
         createdAt: new Date().toISOString(),
       };
+
+      invalidateApiCache('api:session:data');
+      invalidateApiCachePrefix('api:exams:mine:');
+      const res = await authedApiRequest('/api/exams', {
+        method: 'POST',
+        body: JSON.stringify({
+          exam: {
+            id: newExam.id,
+            title: newExam.title,
+            subject: newExam.subject,
+            targetClasses: newExam.targetClasses,
+            scheduledDate: newExam.scheduledDate,
+            scheduledStartTime: newExam.scheduledStartTime,
+            token: newExam.token,
+            durationMinutes: newExam.durationMinutes,
+            passingScore: newExam.passingScore,
+            status: newExam.status,
+            security: newExam.security,
+          },
+        }),
+      });
+      if (!res || !res.ok) {
+        void syncFromMysql(true);
+        return '';
+      }
+      const payload = (await res.json().catch(() => ({ ok: false }))) as { ok: boolean };
+      if (!payload.ok) {
+        void syncFromMysql(true);
+        return '';
+      }
+
       setState((prev) => ({
         ...prev,
-        exams: [newExam, ...prev.exams],
+        exams: [newExam, ...prev.exams.filter((e) => e.id !== newExam.id)],
         auditLogs: appendAudit(
           prev.auditLogs,
           actor,
@@ -1349,33 +1112,7 @@ export function useExamStore() {
           `Membuat paket ujian "${newExam.title}" (${newExam.token})`,
         ),
       }));
-
-      if (mysqlEnabledRef.current) {
-        invalidateApiCache('api:session:data');
-        invalidateApiCachePrefix('api:exams:mine:');
-        void authedApiRequest('/api/exams', {
-          method: 'POST',
-          body: JSON.stringify({
-            exam: {
-              id: newExam.id,
-              title: newExam.title,
-              subject: newExam.subject,
-              targetClasses: newExam.targetClasses,
-              scheduledDate: newExam.scheduledDate,
-              scheduledStartTime: newExam.scheduledStartTime,
-              token: newExam.token,
-              durationMinutes: newExam.durationMinutes,
-              passingScore: newExam.passingScore,
-              status: newExam.status,
-              security: newExam.security,
-            },
-          }),
-        }).then((res) => {
-          if (res && !res.ok) {
-            void syncFromMysql(true);
-          }
-        });
-      }
+      void syncFromMysql(true);
       return newId;
     },
     [authedApiRequest, syncFromMysql],
@@ -1464,25 +1201,23 @@ export function useExamStore() {
 
       const updated = { ...target, ...sanitizedPatch };
 
-      if (mysqlEnabledRef.current) {
-        const res = await authedApiRequest(`/api/exams/${examId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ exam: updated }),
-        });
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server untuk menyimpan perubahan.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          error?: string;
-        };
-        if (!res.ok || !payload.ok) {
-          void syncFromMysql(true);
-          return { ok: false, error: payload.error || 'Gagal memperbarui paket ujian.' };
-        }
-        invalidateApiCache('api:session:data');
-        invalidateApiCachePrefix('api:exams:mine:');
+      const res = await authedApiRequest(`/api/exams/${examId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ exam: updated }),
+      });
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server untuk menyimpan perubahan.' };
       }
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        void syncFromMysql(true);
+        return { ok: false, error: payload.error || 'Gagal memperbarui paket ujian.' };
+      }
+      invalidateApiCache('api:session:data');
+      invalidateApiCachePrefix('api:exams:mine:');
 
       setState((prev) => ({
         ...prev,
@@ -1543,25 +1278,23 @@ export function useExamStore() {
 
       const updated = { ...target, status };
 
-      if (mysqlEnabledRef.current) {
-        const res = await authedApiRequest(`/api/exams/${examId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ exam: updated }),
-        });
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server untuk mengubah status ujian.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          error?: string;
-        };
-        if (!res.ok || !payload.ok) {
-          void syncFromMysql(true);
-          return { ok: false, error: payload.error || 'Gagal memperbarui status ujian.' };
-        }
-        invalidateApiCache('api:session:data');
-        invalidateApiCachePrefix('api:exams:mine:');
+      const res = await authedApiRequest(`/api/exams/${examId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ exam: updated }),
+      });
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server untuk mengubah status ujian.' };
       }
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        void syncFromMysql(true);
+        return { ok: false, error: payload.error || 'Gagal memperbarui status ujian.' };
+      }
+      invalidateApiCache('api:session:data');
+      invalidateApiCachePrefix('api:exams:mine:');
 
       setState((prev) => ({
         ...prev,
@@ -1600,22 +1333,20 @@ export function useExamStore() {
         };
       }
 
-      if (mysqlEnabledRef.current) {
-        const res = await authedApiRequest(`/api/exams/${examId}`, { method: 'DELETE' });
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server untuk menghapus paket ujian.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          error?: string;
-        };
-        if (!res.ok || !payload.ok) {
-          void syncFromMysql(true);
-          return { ok: false, error: payload.error || 'Paket ujian gagal dihapus.' };
-        }
-        invalidateApiCache('api:session:data');
-        invalidateApiCachePrefix('api:exams:mine:');
+      const res = await authedApiRequest(`/api/exams/${examId}`, { method: 'DELETE' });
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server untuk menghapus paket ujian.' };
       }
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        void syncFromMysql(true);
+        return { ok: false, error: payload.error || 'Paket ujian gagal dihapus.' };
+      }
+      invalidateApiCache('api:session:data');
+      invalidateApiCachePrefix('api:exams:mine:');
 
       setState((prev) => ({
         ...prev,
@@ -1658,55 +1389,39 @@ export function useExamStore() {
         id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       };
 
-      if (mysqlEnabledRef.current) {
-        const res = await authedApiRequest(`/api/exams/${examId}/questions`, {
-          method: 'POST',
-          body: JSON.stringify({ question: newQ }),
-        });
-        if (!res) {
-          throw new Error('Tidak dapat terhubung ke server. Soal belum disimpan.');
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          error?: string;
-          totalInExam?: number;
-          totalPointsInExam?: number;
-        };
-        if (!res.ok || !payload.ok) {
-          throw new Error(payload.error || 'Gagal menyimpan soal ke database.');
-        }
-        invalidateApiCache('api:session:data');
-        invalidateApiCachePrefix(`api:questions:list:${examId}:`);
-        invalidateApiCache(`api:questions:full:${examId}`);
-        setState((prev) => ({
-          ...prev,
-          exams: prev.exams.map((e) =>
-            e.id === examId
-              ? {
-                  ...e,
-                  questions: e.questions.length > 0 ? [...e.questions, newQ] : e.questions,
-                  questionCount: payload.totalInExam ?? getExamQuestionCount(e) + 1,
-                  totalPoints: payload.totalPointsInExam ?? getExamTotalPoints(e) + newQ.points,
-                }
-              : e,
-          ),
-        }));
-        return;
+      const res = await authedApiRequest(`/api/exams/${examId}/questions`, {
+        method: 'POST',
+        body: JSON.stringify({ question: newQ }),
+      });
+      if (!res) {
+        throw new Error('Tidak dapat terhubung ke server. Soal belum disimpan.');
       }
-
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        error?: string;
+        totalInExam?: number;
+        totalPointsInExam?: number;
+      };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Gagal menyimpan soal ke database.');
+      }
+      invalidateApiCache('api:session:data');
+      invalidateApiCachePrefix(`api:questions:list:${examId}:`);
+      invalidateApiCache(`api:questions:full:${examId}`);
       setState((prev) => ({
         ...prev,
         exams: prev.exams.map((e) =>
           e.id === examId
             ? {
                 ...e,
-                questions: [...e.questions, newQ],
-                questionCount: getExamQuestionCount(e) + 1,
-                totalPoints: getExamTotalPoints(e) + newQ.points,
+                questions: e.questions.length > 0 ? [...e.questions, newQ] : e.questions,
+                questionCount: payload.totalInExam ?? getExamQuestionCount(e) + 1,
+                totalPoints: payload.totalPointsInExam ?? getExamTotalPoints(e) + newQ.points,
               }
             : e,
         ),
       }));
+      return;
     },
     [authedApiRequest],
   );
@@ -1729,49 +1444,26 @@ export function useExamStore() {
           throw new Error(policy.lockReason || 'Soal tidak dapat diubah pada status ujian ini.');
         }
       }
-      if (mysqlEnabledRef.current) {
-        const res = await authedApiRequest(`/api/exams/${examId}/questions/${question.id}`, {
-          method: 'PUT',
-          body: JSON.stringify({ question }),
-        });
-        if (!res) {
-          throw new Error('Tidak dapat terhubung ke server. Perubahan soal belum disimpan.');
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          error?: string;
-          totalInExam?: number;
-          totalPointsInExam?: number;
-        };
-        if (!res.ok || !payload.ok) {
-          throw new Error(payload.error || 'Gagal memperbarui soal di database.');
-        }
-        invalidateApiCache('api:session:data');
-        invalidateApiCachePrefix(`api:questions:list:${examId}:`);
-        invalidateApiCache(`api:questions:detail:${examId}:${question.id}`);
-        invalidateApiCache(`api:questions:full:${examId}`);
-        setState((prev) => ({
-          ...prev,
-          exams: prev.exams.map((e) => {
-            if (e.id !== examId) return e;
-            const prevQ = e.questions.find((q) => q.id === question.id);
-            const nextQuestions = e.questions.map((q) => (q.id === question.id ? question : q));
-            const deltaPoints = prevQ ? question.points - prevQ.points : 0;
-            return {
-              ...e,
-              questions: nextQuestions,
-              questionCount: payload.totalInExam ?? e.questionCount,
-              totalPoints:
-                payload.totalPointsInExam ??
-                (nextQuestions.length > 0
-                  ? nextQuestions.reduce((acc, q) => acc + q.points, 0)
-                  : Math.max(0, getExamTotalPoints(e) + deltaPoints)),
-            };
-          }),
-        }));
-        return;
+      const res = await authedApiRequest(`/api/exams/${examId}/questions/${question.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ question }),
+      });
+      if (!res) {
+        throw new Error('Tidak dapat terhubung ke server. Perubahan soal belum disimpan.');
       }
-
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        error?: string;
+        totalInExam?: number;
+        totalPointsInExam?: number;
+      };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Gagal memperbarui soal di database.');
+      }
+      invalidateApiCache('api:session:data');
+      invalidateApiCachePrefix(`api:questions:list:${examId}:`);
+      invalidateApiCache(`api:questions:detail:${examId}:${question.id}`);
+      invalidateApiCache(`api:questions:full:${examId}`);
       setState((prev) => ({
         ...prev,
         exams: prev.exams.map((e) => {
@@ -1782,13 +1474,16 @@ export function useExamStore() {
           return {
             ...e,
             questions: nextQuestions,
+            questionCount: payload.totalInExam ?? e.questionCount,
             totalPoints:
-              nextQuestions.length > 0
+              payload.totalPointsInExam ??
+              (nextQuestions.length > 0
                 ? nextQuestions.reduce((acc, q) => acc + q.points, 0)
-                : Math.max(0, getExamTotalPoints(e) + deltaPoints),
+                : Math.max(0, getExamTotalPoints(e) + deltaPoints)),
           };
         }),
       }));
+      return;
     },
     [authedApiRequest],
   );
@@ -1811,26 +1506,24 @@ export function useExamStore() {
           throw new Error(policy.lockReason || 'Status soal tidak dapat diubah pada status ujian ini.');
         }
       }
-      if (mysqlEnabledRef.current) {
-        const res = await authedApiRequest(`/api/exams/${examId}/questions/${questionId}/status`, {
-          method: 'PATCH',
-          body: JSON.stringify({ active }),
-        });
-        if (!res) {
-          throw new Error('Tidak dapat terhubung ke server. Status soal belum diperbarui.');
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          error?: string;
-        };
-        if (!res.ok || !payload.ok) {
-          throw new Error(payload.error || 'Gagal memperbarui status soal.');
-        }
-        invalidateApiCache('api:session:data');
-        invalidateApiCachePrefix(`api:questions:list:${examId}:`);
-        invalidateApiCache(`api:questions:detail:${examId}:${questionId}`);
-        invalidateApiCache(`api:questions:full:${examId}`);
+      const res = await authedApiRequest(`/api/exams/${examId}/questions/${questionId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active }),
+      });
+      if (!res) {
+        throw new Error('Tidak dapat terhubung ke server. Status soal belum diperbarui.');
       }
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Gagal memperbarui status soal.');
+      }
+      invalidateApiCache('api:session:data');
+      invalidateApiCachePrefix(`api:questions:list:${examId}:`);
+      invalidateApiCache(`api:questions:detail:${examId}:${questionId}`);
+      invalidateApiCache(`api:questions:full:${examId}`);
 
       setState((prev) => ({
         ...prev,
@@ -1865,47 +1558,25 @@ export function useExamStore() {
           throw new Error(policy.lockReason || 'Soal tidak dapat dihapus pada status ujian ini.');
         }
       }
-      if (mysqlEnabledRef.current) {
-        const res = await authedApiRequest(`/api/exams/${examId}/questions/${questionId}`, {
-          method: 'DELETE',
-        });
-        if (!res) {
-          throw new Error('Tidak dapat terhubung ke server. Soal belum dihapus.');
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          error?: string;
-          totalInExam?: number;
-          totalPointsInExam?: number;
-        };
-        if (!res.ok || !payload.ok) {
-          throw new Error(payload.error || 'Gagal menghapus soal.');
-        }
-        invalidateApiCache('api:session:data');
-        invalidateApiCachePrefix(`api:questions:list:${examId}:`);
-        invalidateApiCache(`api:questions:detail:${examId}:${questionId}`);
-        invalidateApiCache(`api:questions:full:${examId}`);
-        setState((prev) => ({
-          ...prev,
-          exams: prev.exams.map((e) => {
-            if (e.id !== examId) return e;
-            const removedQ = e.questions.find((q) => q.id === questionId);
-            const nextQuestions = e.questions.filter((q) => q.id !== questionId);
-            return {
-              ...e,
-              questions: nextQuestions,
-              questionCount: payload.totalInExam ?? Math.max(0, getExamQuestionCount(e) - 1),
-              totalPoints:
-                payload.totalPointsInExam ??
-                (nextQuestions.length > 0
-                  ? nextQuestions.reduce((acc, q) => acc + q.points, 0)
-                  : Math.max(0, getExamTotalPoints(e) - (removedQ?.points ?? 0))),
-            };
-          }),
-        }));
-        return;
+      const res = await authedApiRequest(`/api/exams/${examId}/questions/${questionId}`, {
+        method: 'DELETE',
+      });
+      if (!res) {
+        throw new Error('Tidak dapat terhubung ke server. Soal belum dihapus.');
       }
-
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        error?: string;
+        totalInExam?: number;
+        totalPointsInExam?: number;
+      };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Gagal menghapus soal.');
+      }
+      invalidateApiCache('api:session:data');
+      invalidateApiCachePrefix(`api:questions:list:${examId}:`);
+      invalidateApiCache(`api:questions:detail:${examId}:${questionId}`);
+      invalidateApiCache(`api:questions:full:${examId}`);
       setState((prev) => ({
         ...prev,
         exams: prev.exams.map((e) => {
@@ -1915,14 +1586,16 @@ export function useExamStore() {
           return {
             ...e,
             questions: nextQuestions,
-            questionCount: Math.max(0, getExamQuestionCount(e) - 1),
+            questionCount: payload.totalInExam ?? Math.max(0, getExamQuestionCount(e) - 1),
             totalPoints:
-              nextQuestions.length > 0
+              payload.totalPointsInExam ??
+              (nextQuestions.length > 0
                 ? nextQuestions.reduce((acc, q) => acc + q.points, 0)
-                : Math.max(0, getExamTotalPoints(e) - (removedQ?.points ?? 0)),
+                : Math.max(0, getExamTotalPoints(e) - (removedQ?.points ?? 0))),
           };
         }),
       }));
+      return;
     },
     [authedApiRequest],
   );
@@ -1955,61 +1628,38 @@ export function useExamStore() {
       }));
       const addedPoints = newQuestions.reduce((acc, q) => acc + q.points, 0);
 
-      if (mysqlEnabledRef.current) {
-        const res = await authedApiRequest(`/api/exams/${examId}/questions/batch`, {
-          method: 'POST',
-          body: JSON.stringify({
-            questions: newQuestions,
-            sourceLabel,
-            actor: { id: actor.id, name: actor.name, role: actor.role },
-          }),
-        });
-        if (!res) {
-          throw new Error('Tidak dapat terhubung ke server. Import soal dibatalkan.');
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          error?: string;
-          totalInExam?: number;
-          totalPointsInExam?: number;
-        };
-        if (!res.ok || !payload.ok) {
-          throw new Error(payload.error || 'Gagal mengimpor soal ke database.');
-        }
-        invalidateApiCache('api:session:data');
-        invalidateApiCachePrefix(`api:questions:list:${examId}:`);
-        invalidateApiCache(`api:questions:full:${examId}`);
-        setState((prev) => ({
-          ...prev,
-          exams: prev.exams.map((e) =>
-            e.id === examId
-              ? {
-                  ...e,
-                  questions: e.questions.length > 0 ? [...e.questions, ...newQuestions] : e.questions,
-                  questionCount: payload.totalInExam ?? getExamQuestionCount(e) + newQuestions.length,
-                  totalPoints: payload.totalPointsInExam ?? getExamTotalPoints(e) + addedPoints,
-                }
-              : e,
-          ),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            actor,
-            'QUESTIONS_IMPORTED',
-            `Menyalin ${newQuestions.length} soal ke "${targetExam.title}"${sourceLabel ? ` (${sourceLabel})` : ''}`,
-          ),
-        }));
-        return;
+      const res = await authedApiRequest(`/api/exams/${examId}/questions/batch`, {
+        method: 'POST',
+        body: JSON.stringify({
+          questions: newQuestions,
+          sourceLabel,
+          actor: { id: actor.id, name: actor.name, role: actor.role },
+        }),
+      });
+      if (!res) {
+        throw new Error('Tidak dapat terhubung ke server. Import soal dibatalkan.');
       }
-
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        error?: string;
+        totalInExam?: number;
+        totalPointsInExam?: number;
+      };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Gagal mengimpor soal ke database.');
+      }
+      invalidateApiCache('api:session:data');
+      invalidateApiCachePrefix(`api:questions:list:${examId}:`);
+      invalidateApiCache(`api:questions:full:${examId}`);
       setState((prev) => ({
         ...prev,
         exams: prev.exams.map((e) =>
           e.id === examId
             ? {
                 ...e,
-                questions: [...e.questions, ...newQuestions],
-                questionCount: getExamQuestionCount(e) + newQuestions.length,
-                totalPoints: getExamTotalPoints(e) + addedPoints,
+                questions: e.questions.length > 0 ? [...e.questions, ...newQuestions] : e.questions,
+                questionCount: payload.totalInExam ?? getExamQuestionCount(e) + newQuestions.length,
+                totalPoints: payload.totalPointsInExam ?? getExamTotalPoints(e) + addedPoints,
               }
             : e,
         ),
@@ -2020,6 +1670,7 @@ export function useExamStore() {
           `Menyalin ${newQuestions.length} soal ke "${targetExam.title}"${sourceLabel ? ` (${sourceLabel})` : ''}`,
         ),
       }));
+      return;
     },
     [authedApiRequest],
   );
@@ -2050,78 +1701,35 @@ export function useExamStore() {
         }
       }
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const res = await authedApiRequest(
-          `/api/exams/${targetExamId}/questions/copy-from/${sourceExamId}`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              questionIds,
-              sourceLabel,
-              actor: { id: actor.id, name: actor.name, role: actor.role },
-            }),
-          },
-        );
-        if (!res) {
-          throw new Error('Tidak dapat menghubungi server untuk menyalin soal.');
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          error?: string;
-          copiedCount?: number;
-          addedPoints?: number;
-          totalInExam?: number;
-          totalPointsInExam?: number;
-        };
-        if (!res.ok || !payload.ok) {
-          throw new Error(payload.error || 'Gagal menyalin soal dari paket sumber.');
-        }
-
-        invalidateApiCache('api:session:data');
-        invalidateApiCachePrefix(`api:questions:list:${targetExamId}:`);
-        invalidateApiCache(`api:questions:full:${targetExamId}`);
-
-        setState((prev) => ({
-          ...prev,
-          exams: prev.exams.map((e) =>
-            e.id === targetExamId
-              ? {
-                  ...e,
-                  questions: [],
-                  questionCount:
-                    payload.totalInExam ??
-                    getExamQuestionCount(e) + (payload.copiedCount ?? questionIds.length),
-                  totalPoints:
-                    payload.totalPointsInExam ??
-                    getExamTotalPoints(e) + (payload.addedPoints ?? 0),
-                }
-              : e,
-          ),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            actor,
-            'QUESTIONS_IMPORTED',
-            `Menyalin ${payload.copiedCount ?? questionIds.length} soal ke "${targetExam.title}"${sourceLabel ? ` (${sourceLabel})` : ''}`,
-          ),
-        }));
-        return { copiedCount: payload.copiedCount ?? questionIds.length };
+      const res = await authedApiRequest(
+        `/api/exams/${targetExamId}/questions/copy-from/${sourceExamId}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            questionIds,
+            sourceLabel,
+            actor: { id: actor.id, name: actor.name, role: actor.role },
+          }),
+        },
+      );
+      if (!res) {
+        throw new Error('Tidak dapat menghubungi server untuk menyalin soal.');
+      }
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        error?: string;
+        copiedCount?: number;
+        addedPoints?: number;
+        totalInExam?: number;
+        totalPointsInExam?: number;
+      };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Gagal menyalin soal dari paket sumber.');
       }
 
-      // Offline / localStorage fallback
-      const sourceExam = stateRef.current.exams.find((e) => e.id === sourceExamId);
-      if (!sourceExam) throw new Error('Paket ujian sumber tidak ditemukan.');
-      const idSet = new Set(questionIds);
-      const selected = sourceExam.questions.filter((q) => idSet.has(q.id));
-      if (selected.length === 0) return { copiedCount: 0 };
-
-      const stamp = Date.now();
-      const cloned: Question[] = selected.map((q, idx) => ({
-        ...q,
-        id: `q-${stamp}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-        options: [...q.options],
-        optionImages: q.optionImages ? [...q.optionImages] : undefined,
-      }));
-      const addedPoints = cloned.reduce((acc, q) => acc + q.points, 0);
+      invalidateApiCache('api:session:data');
+      invalidateApiCachePrefix(`api:questions:list:${targetExamId}:`);
+      invalidateApiCache(`api:questions:full:${targetExamId}`);
 
       setState((prev) => ({
         ...prev,
@@ -2129,9 +1737,13 @@ export function useExamStore() {
           e.id === targetExamId
             ? {
                 ...e,
-                questions: [...e.questions, ...cloned],
-                questionCount: getExamQuestionCount(e) + cloned.length,
-                totalPoints: getExamTotalPoints(e) + addedPoints,
+                questions: [],
+                questionCount:
+                  payload.totalInExam ??
+                  getExamQuestionCount(e) + (payload.copiedCount ?? questionIds.length),
+                totalPoints:
+                  payload.totalPointsInExam ??
+                  getExamTotalPoints(e) + (payload.addedPoints ?? 0),
               }
             : e,
         ),
@@ -2139,10 +1751,10 @@ export function useExamStore() {
           prev.auditLogs,
           actor,
           'QUESTIONS_IMPORTED',
-          `Menyalin ${cloned.length} soal ke "${targetExam.title}"${sourceLabel ? ` (${sourceLabel})` : ''}`,
+          `Menyalin ${payload.copiedCount ?? questionIds.length} soal ke "${targetExam.title}"${sourceLabel ? ` (${sourceLabel})` : ''}`,
         ),
       }));
-      return { copiedCount: cloned.length };
+      return { copiedCount: payload.copiedCount ?? questionIds.length };
     },
     [authedApiRequest],
   );
@@ -2165,124 +1777,66 @@ export function useExamStore() {
       const type = params.type ?? 'all';
       const status = params.status ?? 'all';
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const qs = new URLSearchParams({
-          page: String(page),
-          pageSize: String(pageSize),
-          search,
-          type,
-          status,
-        }).toString();
+      const qs = new URLSearchParams({
+        page: String(page),
+        pageSize: String(pageSize),
+        search,
+        type,
+        status,
+      }).toString();
 
-        const result = await cachedRequest(
-          `api:questions:list:${examId}:${qs}`,
-          async (): Promise<PaginatedQuestionsResult> => {
-            const res = await authedApiRequest(`/api/exams/${examId}/questions?${qs}`);
-            if (!res || !res.ok) {
-              throw new Error('Gagal memuat daftar soal dari server.');
-            }
-            const payload = (await res.json()) as {
-              ok: boolean;
-              error?: string;
-            } & PaginatedQuestionsResult;
-            if (!payload.ok) {
-              throw new Error(payload.error || 'Gagal memuat daftar soal.');
-            }
-            return {
-              items: payload.items ?? [],
-              total: payload.total ?? 0,
-              totalInExam: payload.totalInExam ?? 0,
-              totalPointsInExam: payload.totalPointsInExam ?? 0,
-              page: payload.page ?? page,
-              pageSize: payload.pageSize ?? pageSize,
-              totalPages: payload.totalPages ?? 1,
-            };
-          },
-          { ttlMs: 15_000, force: params.force },
-        );
-
-        // Keep exam card summary counts synced with backend totals
-        setState((prev) => {
-          const target = prev.exams.find((e) => e.id === examId);
-          if (
-            !target ||
-            (target.questionCount === result.totalInExam &&
-              target.totalPoints === result.totalPointsInExam)
-          ) {
-            return prev;
+      const result = await cachedRequest(
+        `api:questions:list:${examId}:${qs}`,
+        async (): Promise<PaginatedQuestionsResult> => {
+          const res = await authedApiRequest(`/api/exams/${examId}/questions?${qs}`);
+          if (!res || !res.ok) {
+            throw new Error('Gagal memuat daftar soal dari server.');
+          }
+          const payload = (await res.json()) as {
+            ok: boolean;
+            error?: string;
+          } & PaginatedQuestionsResult;
+          if (!payload.ok) {
+            throw new Error(payload.error || 'Gagal memuat daftar soal.');
           }
           return {
-            ...prev,
-            exams: prev.exams.map((e) =>
-              e.id === examId
-                ? {
-                    ...e,
-                    questionCount: result.totalInExam,
-                    totalPoints: result.totalPointsInExam,
-                  }
-                : e,
-            ),
+            items: payload.items ?? [],
+            total: payload.total ?? 0,
+            totalInExam: payload.totalInExam ?? 0,
+            totalPointsInExam: payload.totalPointsInExam ?? 0,
+            page: payload.page ?? page,
+            pageSize: payload.pageSize ?? pageSize,
+            totalPages: payload.totalPages ?? 1,
           };
-        });
+        },
+        { ttlMs: 15_000, force: params.force },
+      );
 
-        return result;
-      }
-
-      // Local / Offline mode fallback pagination & filtering
-      const exam = stateRef.current.exams.find((e) => e.id === examId);
-      const allQs = exam?.questions ?? [];
-      const totalInExam = allQs.length;
-      const totalPointsInExam = allQs.reduce((acc, q) => acc + q.points, 0);
-      const lowerSearch = search.toLowerCase();
-
-      const indexed = allQs.map((q, idx) => ({ q, rowNumber: idx + 1 }));
-      const filtered = indexed.filter(({ q }) => {
-        if (type !== 'all' && q.type !== type) return false;
-        const active = q.active !== false;
-        if (status === 'active' && !active) return false;
-        if (status === 'inactive' && active) return false;
-        if (lowerSearch) {
-          const hay = [q.code, q.subject, q.classLevel, q.topic, q.text]
-            .filter(Boolean)
-            .join(' ')
-            .toLowerCase();
-          if (!hay.includes(lowerSearch)) return false;
+      // Keep exam card summary counts synced with backend totals
+      setState((prev) => {
+        const target = prev.exams.find((e) => e.id === examId);
+        if (
+          !target ||
+          (target.questionCount === result.totalInExam &&
+            target.totalPoints === result.totalPointsInExam)
+        ) {
+          return prev;
         }
-        return true;
+        return {
+          ...prev,
+          exams: prev.exams.map((e) =>
+            e.id === examId
+              ? {
+                  ...e,
+                  questionCount: result.totalInExam,
+                  totalPoints: result.totalPointsInExam,
+                }
+              : e,
+          ),
+        };
       });
 
-      const total = filtered.length;
-      const totalPages = Math.max(1, Math.ceil(total / pageSize));
-      const safePage = Math.min(page, totalPages);
-      const startIdx = (safePage - 1) * pageSize;
-      const items: QuestionSummaryItem[] = filtered
-        .slice(startIdx, startIdx + pageSize)
-        .map(({ q, rowNumber }) => ({
-          id: q.id,
-          rowNumber,
-          code: q.code,
-          subject: q.subject,
-          classLevel: q.classLevel,
-          topic: q.topic,
-          type: q.type,
-          textPreview: q.text.slice(0, 140),
-          isTextTruncated: q.text.length > 140,
-          active: q.active !== false,
-          points: q.points,
-          hasMedia: Boolean(
-            q.imageUrl || (Array.isArray(q.optionImages) && q.optionImages.some(Boolean)),
-          ),
-        }));
-
-      return {
-        items,
-        total,
-        totalInExam,
-        totalPointsInExam,
-        page: safePage,
-        pageSize,
-        totalPages,
-      };
+      return result;
     },
     [authedApiRequest],
   );
@@ -2293,42 +1847,26 @@ export function useExamStore() {
       questionId: string,
       force = false,
     ): Promise<QuestionDetailResult | null> => {
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        return cachedRequest(
-          `api:questions:detail:${examId}:${questionId}`,
-          async (): Promise<QuestionDetailResult | null> => {
-            const res = await authedApiRequest(`/api/exams/${examId}/questions/${questionId}`);
-            if (!res || !res.ok) return null;
-            const payload = (await res.json()) as {
-              ok: boolean;
-              question?: Question;
-              canViewAnswerKey?: boolean;
-              media?: QuestionDetailResult['media'];
-            };
-            if (!payload.ok || !payload.question) return null;
-            return {
-              question: payload.question,
-              canViewAnswerKey: payload.canViewAnswerKey !== false,
-              media: payload.media,
-            };
-          },
-          { ttlMs: 30_000, force },
-        );
-      }
-
-      const exam = stateRef.current.exams.find((e) => e.id === examId);
-      const q = exam?.questions.find((item) => item.id === questionId);
-      if (!exam || !q) return null;
-      const actor = currentUserRef.current;
-      const canViewAnswerKey = Boolean(
-        actor && (actor.role === 'admin' || exam.createdBy === actor.id),
+      return cachedRequest(
+        `api:questions:detail:${examId}:${questionId}`,
+        async (): Promise<QuestionDetailResult | null> => {
+          const res = await authedApiRequest(`/api/exams/${examId}/questions/${questionId}`);
+          if (!res || !res.ok) return null;
+          const payload = (await res.json()) as {
+            ok: boolean;
+            question?: Question;
+            canViewAnswerKey?: boolean;
+            media?: QuestionDetailResult['media'];
+          };
+          if (!payload.ok || !payload.question) return null;
+          return {
+            question: payload.question,
+            canViewAnswerKey: payload.canViewAnswerKey !== false,
+            media: payload.media,
+          };
+        },
+        { ttlMs: 30_000, force },
       );
-      return {
-        question: canViewAnswerKey
-          ? q
-          : { ...q, correctAnswer: '', explanation: undefined },
-        canViewAnswerKey,
-      };
     },
     [authedApiRequest],
   );
@@ -2349,10 +1887,6 @@ export function useExamStore() {
       if (!force && (existing.questions.length > 0 || getExamQuestionCount(existing) === 0)) {
         return redactIfNeeded(existing.questions);
       }
-      if (!mysqlEnabledRef.current || !authTokenRef.current) {
-        return redactIfNeeded(existing.questions);
-      }
-
       const questions = await cachedRequest(
         `api:questions:full:${examId}`,
         async (): Promise<Question[]> => {
@@ -2400,87 +1934,33 @@ export function useExamStore() {
       const newId = `exam-${Date.now()}`;
       const newToken = generateExamToken();
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        invalidateApiCache('api:session:data');
-        invalidateApiCachePrefix('api:exams:mine:');
-        const res = await authedApiRequest(`/api/exams/${sourceExamId}/duplicate`, {
-          method: 'POST',
-          body: JSON.stringify({
-            newExamId: newId,
-            token: newToken,
-          }),
-        });
-        if (res && res.ok) {
-          const payload = (await res.json()) as { ok: boolean; exam?: Exam };
-          if (payload.ok && payload.exam) {
-            const createdExam = payload.exam;
-            setState((prev) => ({
-              ...prev,
-              exams: [createdExam, ...prev.exams],
-              auditLogs: appendAudit(
-                prev.auditLogs,
-                actor,
-                'EXAM_DUPLICATED',
-                `Menyalin paket ujian "${source.title}" dari ${source.teacherName} (${getExamQuestionCount(createdExam)} soal)`,
-              ),
-            }));
-            return createdExam.id;
-          }
+      invalidateApiCache('api:session:data');
+      invalidateApiCachePrefix('api:exams:mine:');
+      const res = await authedApiRequest(`/api/exams/${sourceExamId}/duplicate`, {
+        method: 'POST',
+        body: JSON.stringify({
+          newExamId: newId,
+          token: newToken,
+        }),
+      });
+      if (res && res.ok) {
+        const payload = (await res.json()) as { ok: boolean; exam?: Exam };
+        if (payload.ok && payload.exam) {
+          const createdExam = payload.exam;
+          setState((prev) => ({
+            ...prev,
+            exams: [createdExam, ...prev.exams],
+            auditLogs: appendAudit(
+              prev.auditLogs,
+              actor,
+              'EXAM_DUPLICATED',
+              `Menyalin paket ujian "${source.title}" dari ${source.teacherName} (${getExamQuestionCount(createdExam)} soal)`,
+            ),
+          }));
+          return createdExam.id;
         }
-        return '';
       }
-
-      const allowedLookup = new Map(allowedClasses.map((c) => [c.toLowerCase(), c]));
-      const intersected = source.targetClasses
-        .map((c) => allowedLookup.get(c.toLowerCase()))
-        .filter((c): c is string => Boolean(c));
-      const sanitizedTargetClasses =
-        actor.role === 'guru'
-          ? intersected.length > 0
-            ? intersected
-            : [allowedClasses[0]]
-          : source.targetClasses.length > 0
-            ? [...source.targetClasses]
-            : allowedClasses.length > 0
-              ? [allowedClasses[0]]
-              : ['XII IPA 1'];
-
-      const stamp = Date.now();
-      const clonedQuestions: Question[] = source.questions.map((q, idx) => ({
-        ...q,
-        id: `q-${stamp}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-        options: [...q.options],
-        optionImages: q.optionImages ? [...q.optionImages] : undefined,
-      }));
-
-      const newExam: Exam = {
-        ...source,
-        id: newId,
-        title: `${source.title} (Salinan)`,
-        targetClasses: sanitizedTargetClasses,
-        token: newToken,
-        status: 'draft',
-        createdBy: actor.id,
-        teacherName: actor.name,
-        questions: clonedQuestions,
-        questionCount: clonedQuestions.length,
-        totalPoints: clonedQuestions.reduce((acc, q) => acc + q.points, 0),
-        security: { ...source.security },
-        createdAt: new Date().toISOString(),
-      };
-
-      setState((prev) => ({
-        ...prev,
-        exams: [newExam, ...prev.exams],
-        auditLogs: appendAudit(
-          prev.auditLogs,
-          actor,
-          'EXAM_DUPLICATED',
-          `Menyalin paket ujian "${source.title}" dari ${source.teacherName} (${clonedQuestions.length} soal)`,
-        ),
-      }));
-
-      return newId;
+      return '';
     },
     [authedApiRequest],
   );
@@ -2501,86 +1981,51 @@ export function useExamStore() {
       const candidateId =
         existing?.id ?? `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-      if (mysqlEnabledRef.current) {
-        invalidateApiCache('api:session:data');
-        const res = await authedApiRequest('/api/attempts/start', {
-          method: 'POST',
-          body: JSON.stringify({
-            attempt: { id: candidateId, examId: exam.id },
-            token: exam.token,
-            examTitle: exam.title,
-          }),
-        });
-        if (!res) {
-          return {
-            ok: false,
-            error: 'Gagal menghubungi server ujian. Silakan coba lagi.',
-          };
-        }
-        let payload: {
-          ok: boolean;
-          attemptId?: string;
-          resumed?: boolean;
-          state?: {
-            startedAt?: string;
-            elapsedSeconds?: number;
-            answers?: Record<string, string>;
-            flaggedQuestions?: string[];
-            violations?: Violation[];
-            cameraStatus?: 'active' | 'denied' | 'unavailable';
-          };
-          error?: string;
-        } = { ok: false };
-        try {
-          payload = await res.json();
-        } catch {
-          return { ok: false, error: 'Respon server tidak valid.' };
-        }
-        if (!res.ok || !payload.ok) {
-          return {
-            ok: false,
-            error: payload.error || 'Sesi ujian tidak dapat dimulai saat ini.',
-          };
-        }
-
-        const resolvedId = payload.attemptId ?? candidateId;
-        const srvState = payload.state;
-        const hydratedAttempt: ExamAttempt = {
-          id: resolvedId,
-          examId: exam.id,
+      invalidateApiCache('api:session:data');
+      const res = await authedApiRequest('/api/attempts/start', {
+        method: 'POST',
+        body: JSON.stringify({
+          attempt: { id: candidateId, examId: exam.id },
+          token: exam.token,
           examTitle: exam.title,
-          studentId: student.id,
-          studentName: student.name,
-          studentIdentifier: student.identifier,
-          studentClass: student.departmentOrClass,
-          status: 'in_progress',
-          startedAt: srvState?.startedAt ?? existing?.startedAt ?? new Date().toISOString(),
-          elapsedSeconds: srvState?.elapsedSeconds ?? existing?.elapsedSeconds ?? 0,
-          answers: srvState?.answers ?? existing?.answers ?? {},
-          flaggedQuestions: srvState?.flaggedQuestions ?? existing?.flaggedQuestions ?? [],
-          violations: srvState?.violations ?? existing?.violations ?? [],
-          score: 0,
-          maxScore,
-          percentage: 0,
-          passed: false,
-          cameraStatus: srvState?.cameraStatus ?? existing?.cameraStatus,
+        }),
+      });
+      if (!res) {
+        return {
+          ok: false,
+          error: 'Gagal menghubungi server ujian. Silakan coba lagi.',
         };
-        setState((prev) => ({
-          ...prev,
-          attempts: [hydratedAttempt, ...prev.attempts.filter((a) => a.id !== resolvedId)],
-          auditLogs: payload.resumed
-            ? prev.auditLogs
-            : appendAudit(prev.auditLogs, student, 'EXAM_STARTED', `${exam.title}`),
-        }));
-        return { ok: true, attempt: hydratedAttempt };
+      }
+      let payload: {
+        ok: boolean;
+        attemptId?: string;
+        resumed?: boolean;
+        state?: {
+          startedAt?: string;
+          elapsedSeconds?: number;
+          answers?: Record<string, string>;
+          flaggedQuestions?: string[];
+          violations?: Violation[];
+          cameraStatus?: 'active' | 'denied' | 'unavailable';
+        };
+        error?: string;
+      } = { ok: false };
+      try {
+        payload = await res.json();
+      } catch {
+        return { ok: false, error: 'Respon server tidak valid.' };
+      }
+      if (!res.ok || !payload.ok) {
+        return {
+          ok: false,
+          error: payload.error || 'Sesi ujian tidak dapat dimulai saat ini.',
+        };
       }
 
-      if (existing) {
-        return { ok: true, attempt: existing };
-      }
-
-      const newAttempt: ExamAttempt = {
-        id: candidateId,
+      const resolvedId = payload.attemptId ?? candidateId;
+      const srvState = payload.state;
+      const hydratedAttempt: ExamAttempt = {
+        id: resolvedId,
         examId: exam.id,
         examTitle: exam.title,
         studentId: student.id,
@@ -2588,24 +2033,25 @@ export function useExamStore() {
         studentIdentifier: student.identifier,
         studentClass: student.departmentOrClass,
         status: 'in_progress',
-        startedAt: new Date().toISOString(),
-        elapsedSeconds: 0,
-        answers: {},
-        flaggedQuestions: [],
-        violations: [],
+        startedAt: srvState?.startedAt ?? existing?.startedAt ?? new Date().toISOString(),
+        elapsedSeconds: srvState?.elapsedSeconds ?? existing?.elapsedSeconds ?? 0,
+        answers: srvState?.answers ?? existing?.answers ?? {},
+        flaggedQuestions: srvState?.flaggedQuestions ?? existing?.flaggedQuestions ?? [],
+        violations: srvState?.violations ?? existing?.violations ?? [],
         score: 0,
         maxScore,
         percentage: 0,
         passed: false,
+        cameraStatus: srvState?.cameraStatus ?? existing?.cameraStatus,
       };
-
       setState((prev) => ({
         ...prev,
-        attempts: [newAttempt, ...prev.attempts],
-        auditLogs: appendAudit(prev.auditLogs, student, 'EXAM_STARTED', `${exam.title}`),
+        attempts: [hydratedAttempt, ...prev.attempts.filter((a) => a.id !== resolvedId)],
+        auditLogs: payload.resumed
+          ? prev.auditLogs
+          : appendAudit(prev.auditLogs, student, 'EXAM_STARTED', `${exam.title}`),
       }));
-
-      return { ok: true, attempt: newAttempt };
+      return { ok: true, attempt: hydratedAttempt };
     },
     [authedApiRequest],
   );
@@ -2638,20 +2084,15 @@ export function useExamStore() {
         ),
       }));
 
-      if (mysqlEnabledRef.current) {
-        const res = await authedApiRequest(`/api/attempts/${attemptId}/progress`, {
-          method: 'PATCH',
-          body: JSON.stringify({ answers, flaggedQuestions, elapsedSeconds }),
-        });
-        if (res && res.ok) {
-          markAttemptDraftSynced(attemptId);
-          return true;
-        }
-        return false;
+      const res = await authedApiRequest(`/api/attempts/${attemptId}/progress`, {
+        method: 'PATCH',
+        body: JSON.stringify({ answers, flaggedQuestions, elapsedSeconds }),
+      });
+      if (res && res.ok) {
+        markAttemptDraftSynced(attemptId);
+        return true;
       }
-
-      markAttemptDraftSynced(attemptId);
-      return true;
+      return false;
     },
     [authedApiRequest],
   );
@@ -2675,14 +2116,14 @@ export function useExamStore() {
         ),
       }));
 
-      if (mysqlEnabledRef.current) {
-        void authedApiRequest(`/api/attempts/${attemptId}/camera`, {
-          method: 'PATCH',
-          body: JSON.stringify({ cameraStatus, cameraSnapshot }),
-        });
-      }
+      void authedApiRequest(`/api/attempts/${attemptId}/camera`, {
+        method: 'PATCH',
+        body: JSON.stringify({ cameraStatus, cameraSnapshot }),
+      }).then((res) => {
+        if (!res || !res.ok) void syncFromMysql(true);
+      });
     },
-    [authedApiRequest],
+    [authedApiRequest, syncFromMysql],
   );
 
   const recordViolationOnAttempt = useCallback(
@@ -2721,21 +2162,21 @@ export function useExamStore() {
         };
       });
 
-      if (mysqlEnabledRef.current) {
-        void authedApiRequest(`/api/attempts/${attemptId}/violations`, {
-          method: 'POST',
-          body: JSON.stringify({
-            violation,
-            shouldLock,
-            examTitle: target?.examTitle,
-            actor: target
-              ? { id: target.studentId, name: target.studentName, role: 'siswa' }
-              : undefined,
-          }),
-        });
-      }
+      void authedApiRequest(`/api/attempts/${attemptId}/violations`, {
+        method: 'POST',
+        body: JSON.stringify({
+          violation,
+          shouldLock,
+          examTitle: target?.examTitle,
+          actor: target
+            ? { id: target.studentId, name: target.studentName, role: 'siswa' }
+            : undefined,
+        }),
+      }).then((res) => {
+        if (!res || !res.ok) void syncFromMysql(true);
+      });
     },
-    [authedApiRequest],
+    [authedApiRequest, syncFromMysql],
   );
 
   const submitAttempt = useCallback(
@@ -2762,7 +2203,7 @@ export function useExamStore() {
             flaggedQuestions,
             elapsedSeconds,
             savedAt: new Date().toISOString(),
-            dirty: mysqlEnabledRef.current,
+            dirty: true,
           });
         }
         setState((prev) => ({
@@ -2778,178 +2219,129 @@ export function useExamStore() {
               : a,
           ),
         }));
-        if (mysqlEnabledRef.current) {
-          void authedApiRequest(`/api/attempts/${attemptId}/progress`, {
-            method: 'PUT',
-            body: JSON.stringify({ answers, flaggedQuestions, elapsedSeconds }),
-          });
-        }
+        void authedApiRequest(`/api/attempts/${attemptId}/progress`, {
+          method: 'PATCH',
+          body: JSON.stringify({ answers, flaggedQuestions, elapsedSeconds }),
+        });
         return {
           ok: false,
           error: `Masih ada ${unansweredActive.length} soal yang belum dijawab. Lengkapi seluruh soal sebelum mengumpulkan ujian.`,
         };
       }
 
-      if (mysqlEnabledRef.current) {
-        invalidateApiCache('api:session:data');
-        const requestBody = JSON.stringify({
-          answers,
-          flaggedQuestions,
-          elapsedSeconds,
-          examTitle: exam.title,
-          submissionReason,
-        });
+      invalidateApiCache('api:session:data');
+      const requestBody = JSON.stringify({
+        answers,
+        flaggedQuestions,
+        elapsedSeconds,
+        examTitle: exam.title,
+        submissionReason,
+      });
 
-        let res = await authedApiRequest(`/api/attempts/${attemptId}/submit`, {
+      let res = await authedApiRequest(`/api/attempts/${attemptId}/submit`, {
+        method: 'POST',
+        body: requestBody,
+      });
+      if (!res || (!res.ok && res.status >= 500)) {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        res = await authedApiRequest(`/api/attempts/${attemptId}/submit`, {
           method: 'POST',
           body: requestBody,
         });
-        if (!res || (!res.ok && res.status >= 500)) {
-          await new Promise((resolve) => setTimeout(resolve, 900));
-          res = await authedApiRequest(`/api/attempts/${attemptId}/submit`, {
-            method: 'POST',
-            body: requestBody,
-          });
-        }
-
-        if (!res) {
-          if (target) {
-            saveAttemptDraft({
-              attemptId,
-              studentId: target.studentId,
-              examId: exam.id,
-              answers,
-              flaggedQuestions,
-              elapsedSeconds,
-              savedAt: new Date().toISOString(),
-              dirty: true,
-            });
-          }
-          return {
-            ok: false,
-            error: 'Koneksi ke server terputus saat mengirim jawaban. Jawaban Anda aman tersimpan di perangkat — silakan tekan Kirim Ulang.',
-          };
-        }
-
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          error?: string;
-          result?: {
-            score: number;
-            maxScore: number;
-            percentage: number;
-            passed: boolean;
-            submittedAt: string;
-            reviewQuestions?: Array<{
-              id: string;
-              correctAnswer: string;
-              explanation?: string;
-            }>;
-          };
-        };
-
-        if (!res.ok || !payload.ok || !payload.result) {
-          return {
-            ok: false,
-            error: payload.error || 'Server belum dapat mengonfirmasi pengumpulan ujian. Silakan coba kirim ulang.',
-          };
-        }
-
-        const srv = payload.result;
-        const reviewMap = new Map(
-          (srv.reviewQuestions ?? []).map((rq) => [rq.id, rq]),
-        );
-        clearAttemptDraft(attemptId);
-        setState((prev) => {
-          const current = prev.attempts.find((a) => a.id === attemptId);
-          const nextAttempts = current
-            ? prev.attempts.map((a) =>
-                a.id === attemptId
-                  ? {
-                      ...a,
-                      status: 'submitted' as const,
-                      submittedAt: srv.submittedAt,
-                      elapsedSeconds,
-                      answers,
-                      flaggedQuestions,
-                      score: srv.score,
-                      maxScore: srv.maxScore,
-                      percentage: srv.percentage,
-                      passed: srv.passed,
-                    }
-                  : a,
-              )
-            : prev.attempts;
-          const nextExams =
-            reviewMap.size > 0
-              ? prev.exams.map((ex) =>
-                  ex.id === exam.id
-                    ? {
-                        ...ex,
-                        questions: ex.questions.map((q) => {
-                          const rev = reviewMap.get(q.id);
-                          return rev
-                            ? {
-                                ...q,
-                                correctAnswer: rev.correctAnswer,
-                                explanation: rev.explanation,
-                              }
-                            : q;
-                        }),
-                      }
-                    : ex,
-                )
-              : prev.exams;
-          return {
-            ...prev,
-            exams: nextExams,
-            attempts: nextAttempts,
-          };
-        });
-        return { ok: true };
       }
 
-      let score = 0;
-      let maxScore = 0;
-      activeQuestions.forEach((q) => {
-        maxScore += q.points;
-        if (isQuestionAnswerCorrect(q, answers[q.id])) {
-          score += q.points;
+      if (!res) {
+        if (target) {
+          saveAttemptDraft({
+            attemptId,
+            studentId: target.studentId,
+            examId: exam.id,
+            answers,
+            flaggedQuestions,
+            elapsedSeconds,
+            savedAt: new Date().toISOString(),
+            dirty: true,
+          });
         }
-      });
-      const percentage = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
-      const passed = percentage >= exam.passingScore;
-      const submittedAt = new Date().toISOString();
+        return {
+          ok: false,
+          error: 'Koneksi ke server terputus saat mengirim jawaban. Jawaban Anda aman tersimpan di perangkat — silakan tekan Kirim Ulang.',
+        };
+      }
 
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        error?: string;
+        result?: {
+          score: number;
+          maxScore: number;
+          percentage: number;
+          passed: boolean;
+          submittedAt: string;
+          reviewQuestions?: Array<{
+            id: string;
+            correctAnswer: string;
+            explanation?: string;
+          }>;
+        };
+      };
+
+      if (!res.ok || !payload.ok || !payload.result) {
+        return {
+          ok: false,
+          error: payload.error || 'Server belum dapat mengonfirmasi pengumpulan ujian. Silakan coba kirim ulang.',
+        };
+      }
+
+      const srv = payload.result;
+      const reviewMap = new Map(
+        (srv.reviewQuestions ?? []).map((rq) => [rq.id, rq]),
+      );
       clearAttemptDraft(attemptId);
       setState((prev) => {
         const current = prev.attempts.find((a) => a.id === attemptId);
-        if (!current) return prev;
-        const finalized: ExamAttempt = {
-          ...current,
-          status: 'submitted',
-          submittedAt,
-          elapsedSeconds,
-          answers,
-          flaggedQuestions,
-          score,
-          maxScore,
-          percentage,
-          passed,
-        };
+        const nextAttempts = current
+          ? prev.attempts.map((a) =>
+              a.id === attemptId
+                ? {
+                    ...a,
+                    status: 'submitted' as const,
+                    submittedAt: srv.submittedAt,
+                    elapsedSeconds,
+                    answers,
+                    flaggedQuestions,
+                    score: srv.score,
+                    maxScore: srv.maxScore,
+                    percentage: srv.percentage,
+                    passed: srv.passed,
+                  }
+                : a,
+            )
+          : prev.attempts;
+        const nextExams =
+          reviewMap.size > 0
+            ? prev.exams.map((ex) =>
+                ex.id === exam.id
+                  ? {
+                      ...ex,
+                      questions: ex.questions.map((q) => {
+                        const rev = reviewMap.get(q.id);
+                        return rev
+                          ? {
+                              ...q,
+                              correctAnswer: rev.correctAnswer,
+                              explanation: rev.explanation,
+                            }
+                          : q;
+                      }),
+                    }
+                  : ex,
+              )
+            : prev.exams;
         return {
           ...prev,
-          attempts: prev.attempts.map((a) => (a.id === attemptId ? finalized : a)),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            {
-              id: current.studentId,
-              name: current.studentName,
-              role: 'siswa',
-            },
-            'EXAM_SUBMITTED',
-            `${exam.title} — Nilai: ${percentage}%`,
-          ),
+          exams: nextExams,
+          attempts: nextAttempts,
         };
       });
       return { ok: true };
@@ -2987,18 +2379,18 @@ export function useExamStore() {
         ),
       }));
 
-      if (mysqlEnabledRef.current) {
-        invalidateApiCache('api:session:data');
-        void authedApiRequest(`/api/attempts/${attemptId}/unlock`, {
-          method: 'POST',
-          body: JSON.stringify({
-            targetLabel: label,
-            actor: { id: actor.id, name: actor.name, role: actor.role },
-          }),
-        });
-      }
+      invalidateApiCache('api:session:data');
+      void authedApiRequest(`/api/attempts/${attemptId}/unlock`, {
+        method: 'POST',
+        body: JSON.stringify({
+          targetLabel: label,
+          actor: { id: actor.id, name: actor.name, role: actor.role },
+        }),
+      }).then((res) => {
+        if (!res || !res.ok) void syncFromMysql(true);
+      });
     },
-    [authedApiRequest],
+    [authedApiRequest, syncFromMysql],
   );
 
   const deleteAttempt = useCallback(
@@ -3022,12 +2414,12 @@ export function useExamStore() {
         ),
       }));
 
-      if (mysqlEnabledRef.current) {
-        invalidateApiCache('api:session:data');
-        void authedApiRequest(`/api/attempts/${attemptId}`, { method: 'DELETE' });
-      }
+      invalidateApiCache('api:session:data');
+      void authedApiRequest(`/api/attempts/${attemptId}`, { method: 'DELETE' }).then((res) => {
+        if (!res || !res.ok) void syncFromMysql(true);
+      });
     },
-    [authedApiRequest],
+    [authedApiRequest, syncFromMysql],
   );
 
   // --- Admin Backup & Restore ---
@@ -3045,46 +2437,31 @@ export function useExamStore() {
     const stamp = formatBackupTimestamp();
     const filename = `aura-exam-backup-${stamp}.json`;
 
-    if (mysqlEnabledRef.current) {
-      const res = await authedApiRequest('/api/admin/backup/json');
-      if (!res) {
-        return { ok: false, error: 'Gagal menghubungi server untuk membuat backup JSON.' };
-      }
-      const payload = (await res.json().catch(() => ({ ok: false }))) as {
-        ok: boolean;
-        archive?: BackupArchive;
-        error?: string;
-      };
-      if (!res.ok || !payload.ok || !payload.archive) {
-        return { ok: false, error: payload.error || 'Gagal membuat backup JSON dari server.' };
-      }
-      downloadTextFile(
-        JSON.stringify(payload.archive, null, 2),
-        filename,
-        'application/json;charset=utf-8;',
-      );
-      invalidateApiCache('api:session:data');
-      setState((prev) => ({
-        ...prev,
-        auditLogs: appendAudit(
-          prev.auditLogs,
-          actor,
-          'BACKUP_JSON_CREATED',
-          `Mengunduh backup JSON (${payload.archive!.summary.users} akun, ${payload.archive!.summary.exams} ujian)`,
-        ),
-      }));
-      return { ok: true, filename };
+    const res = await authedApiRequest('/api/admin/backup/json');
+    if (!res) {
+      return { ok: false, error: 'Gagal menghubungi server untuk membuat backup JSON.' };
     }
-
-    const { archive, jsonText } = await buildBackupJsonAsync(stateRef.current, actor.name, 'local');
-    downloadTextFile(jsonText, filename, 'application/json;charset=utf-8;');
+    const payload = (await res.json().catch(() => ({ ok: false }))) as {
+      ok: boolean;
+      archive?: BackupArchive;
+      error?: string;
+    };
+    if (!res.ok || !payload.ok || !payload.archive) {
+      return { ok: false, error: payload.error || 'Gagal membuat backup JSON dari server.' };
+    }
+    downloadTextFile(
+      JSON.stringify(payload.archive, null, 2),
+      filename,
+      'application/json;charset=utf-8;',
+    );
+    invalidateApiCache('api:session:data');
     setState((prev) => ({
       ...prev,
       auditLogs: appendAudit(
         prev.auditLogs,
         actor,
         'BACKUP_JSON_CREATED',
-        `Mengunduh backup JSON (${archive.summary.users} akun, ${archive.summary.exams} ujian)`,
+        `Mengunduh backup JSON (${payload.archive!.summary.users} akun, ${payload.archive!.summary.exams} ujian)`,
       ),
     }));
     return { ok: true, filename };
@@ -3103,40 +2480,24 @@ export function useExamStore() {
     const stamp = formatBackupTimestamp();
     const filename = `aura-exam-backup-${stamp}.sql`;
 
-    if (mysqlEnabledRef.current) {
-      const res = await authedApiRequest('/api/admin/backup/sql');
-      if (!res) {
-        return { ok: false, error: 'Gagal menghubungi server untuk membuat backup SQL.' };
-      }
-      if (!res.ok) {
-        const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
-        return { ok: false, error: errPayload.error || 'Gagal mengekspor dump SQL.' };
-      }
-      const sqlText = await res.text();
-      downloadTextFile(sqlText, filename, 'application/sql;charset=utf-8;');
-      invalidateApiCache('api:session:data');
-      setState((prev) => ({
-        ...prev,
-        auditLogs: appendAudit(
-          prev.auditLogs,
-          actor,
-          'BACKUP_SQL_CREATED',
-          `Mengunduh dump SQL (${prev.users.length} akun, ${prev.exams.length} ujian)`,
-        ),
-      }));
-      return { ok: true, filename };
+    const res = await authedApiRequest('/api/admin/backup/sql');
+    if (!res) {
+      return { ok: false, error: 'Gagal menghubungi server untuk membuat backup SQL.' };
     }
-
-    const currentSnapshot = stateRef.current;
-    const sqlText = await buildBackupSqlAsync(currentSnapshot, actor.name);
+    if (!res.ok) {
+      const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+      return { ok: false, error: errPayload.error || 'Gagal mengekspor dump SQL.' };
+    }
+    const sqlText = await res.text();
     downloadTextFile(sqlText, filename, 'application/sql;charset=utf-8;');
+    invalidateApiCache('api:session:data');
     setState((prev) => ({
       ...prev,
       auditLogs: appendAudit(
         prev.auditLogs,
         actor,
         'BACKUP_SQL_CREATED',
-        `Mengunduh dump SQL (${currentSnapshot.users.length} akun, ${currentSnapshot.exams.length} ujian)`,
+        `Mengunduh dump SQL (${prev.users.length} akun, ${prev.exams.length} ujian)`,
       ),
     }));
     return { ok: true, filename };
@@ -3146,113 +2507,46 @@ export function useExamStore() {
     async (
       archive: BackupArchive,
       mode: 'merge' | 'replace',
-    ): Promise<{ ok: boolean; message?: string; error?: string }> => {
+    ): Promise<{
+      ok: boolean;
+      message?: string;
+      error?: string;
+      restoredCredentials?: Array<{ id: string; name: string; email: string; temporaryPassword: string }>;
+    }> => {
       const actor = currentUserRef.current;
       if (!actor || actor.role !== 'admin') {
         return { ok: false, error: 'Hanya Administrator yang dapat memulihkan data backup.' };
       }
 
-      if (mysqlEnabledRef.current) {
-        const res = await authedApiRequest('/api/admin/restore', {
-          method: 'POST',
-          body: JSON.stringify({ mode, data: archive.data }),
-        });
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server saat memulihkan backup.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          message?: string;
-          error?: string;
-        };
-        if (!res.ok || !payload.ok) {
-          return { ok: false, error: payload.error || 'Pemulihan backup gagal.' };
-        }
-        clearAllApiCache();
-        await syncFromMysql(true);
-        return { ok: true, message: payload.message };
-      }
-
-      setState((prev) => {
-        const incoming = archive.data;
-        if (mode === 'replace') {
-          const restoredUsers = incoming.users.map((u) => {
-            const existing = prev.users.find((pu) => pu.id === u.id);
-            return {
-              ...u,
-              password: u.password || existing?.password || 'password123',
-            };
-          });
-          if (!restoredUsers.some((u) => u.id === actor.id)) {
-            restoredUsers.unshift(actor);
-          }
-          return {
-            users: restoredUsers,
-            exams: incoming.exams,
-            attempts: incoming.attempts,
-            auditLogs: appendAudit(
-              incoming.auditLogs,
-              actor,
-              'BACKUP_RESTORED',
-              `Pemulihan penuh (${restoredUsers.length} akun, ${incoming.exams.length} ujian)`,
-              'warning',
-            ),
-            userSessions: incoming.userSessions,
-            globalConfig: incoming.globalConfig,
-          };
-        }
-
-        const mergeById = <T extends { id: string }>(base: T[], next: T[]): T[] => {
-          const map = new Map(base.map((item) => [item.id, item]));
-          next.forEach((item) => map.set(item.id, item));
-          return Array.from(map.values());
-        };
-
-        const mergedUsers = mergeById(
-          prev.users,
-          incoming.users.map((u) => {
-            const existing = prev.users.find((pu) => pu.id === u.id);
-            return {
-              ...u,
-              password: u.password || existing?.password || 'password123',
-            };
-          }),
-        );
-        const mergedExams = mergeById(prev.exams, incoming.exams);
-        const mergedAttempts = mergeById(prev.attempts, incoming.attempts);
-        return {
-          users: mergedUsers,
-          exams: mergedExams,
-          attempts: mergedAttempts,
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            actor,
-            'BACKUP_RESTORED',
-            `Penggabungan backup (${incoming.users.length} akun, ${incoming.exams.length} ujian)`,
-            'warning',
-          ),
-          userSessions: prev.userSessions,
-          globalConfig: incoming.globalConfig ?? prev.globalConfig,
-        };
+      const res = await authedApiRequest('/api/admin/restore', {
+        method: 'POST',
+        body: JSON.stringify({ mode, data: archive.data }),
       });
-
-      return {
-        ok: true,
-        message: `Data backup berhasil dipulihkan (${archive.summary.users} akun, ${archive.summary.exams} ujian, ${archive.summary.attempts} sesi).`,
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server saat memulihkan backup.' };
+      }
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        message?: string;
+        error?: string;
+        restoredCredentials?: Array<{ id: string; name: string; email: string; temporaryPassword: string }>;
       };
+      if (!res.ok || !payload.ok) {
+        return { ok: false, error: payload.error || 'Pemulihan backup gagal.' };
+      }
+      clearAllApiCache();
+      await syncFromMysql(true);
+      return { ok: true, message: payload.message, restoredCredentials: payload.restoredCredentials };
     },
     [authedApiRequest, syncFromMysql],
   );
 
   const fetchTrafficTelemetry = useCallback(async (force = false): Promise<{
     ok: boolean;
-    mode: 'mysql' | 'local';
+    mode: 'mysql';
     telemetry?: ServerTrafficTelemetry;
     error?: string;
   }> => {
-    if (!mysqlEnabledRef.current) {
-      return { ok: true, mode: 'local' };
-    }
     return cachedRequest(
       'api:admin:traffic',
       async () => {
@@ -3296,11 +2590,6 @@ export function useExamStore() {
       compressedDataUrl: string;
       previousUrl?: string;
     }): Promise<{ ok: true; url: string } | { ok: false; error: string }> => {
-      // In local offline mode (no MySQL/auth token), persist the compressed lightweight WebP/JPEG data URL directly
-      if (!mysqlEnabledRef.current || !authTokenRef.current) {
-        return { ok: true, url: params.compressedDataUrl };
-      }
-
       const res = await authedApiRequest('/api/media/questions/upload', {
         method: 'POST',
         body: JSON.stringify({
@@ -3334,7 +2623,6 @@ export function useExamStore() {
   const deleteQuestionMedia = useCallback(
     async (examId: string, url?: string | null): Promise<void> => {
       if (!url || !url.startsWith('/uploads/questions/')) return;
-      if (!mysqlEnabledRef.current || !authTokenRef.current) return;
       await authedApiRequest('/api/media/questions', {
         method: 'DELETE',
         body: JSON.stringify({ examId, url }),
@@ -3362,90 +2650,46 @@ export function useExamStore() {
         return { ok: false, error: 'Format alamat email tidak valid.' };
       }
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const res = await authedApiRequest('/api/profile', {
-          method: 'PATCH',
-          body: JSON.stringify({
-            name: cleanName,
-            email: cleanEmail,
-            ...(params.avatarUrl !== undefined ? { avatarUrl: params.avatarUrl } : {}),
-          }),
-        });
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server untuk memperbarui profil.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          user?: UserAccount;
-          error?: string;
-        };
-        if (!res.ok || !payload.ok || !payload.user) {
-          return { ok: false, error: payload.error || 'Gagal menyimpan perubahan profil.' };
-        }
-        const updatedUser = payload.user;
-        invalidateApiCache('api:session:data');
-        setState((prev) => ({
-          ...prev,
-          users: prev.users.map((u) => (u.id === updatedUser.id ? { ...u, ...updatedUser } : u)),
-          exams: prev.exams.map((ex) =>
-            ex.createdBy === updatedUser.id ? { ...ex, teacherName: updatedUser.name } : ex,
-          ),
-          userSessions: prev.userSessions.map((s) =>
-            s.userId === updatedUser.id
-              ? { ...s, userName: updatedUser.name, userEmail: updatedUser.email }
-              : s,
-          ),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            updatedUser,
-            'PROFILE_UPDATED',
-            `Memperbarui informasi profil (${updatedUser.name} • ${updatedUser.email})`,
-          ),
-        }));
-        return { ok: true, user: updatedUser };
+      const res = await authedApiRequest('/api/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: cleanName,
+          email: cleanEmail,
+          ...(params.avatarUrl !== undefined ? { avatarUrl: params.avatarUrl } : {}),
+        }),
+      });
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server untuk memperbarui profil.' };
       }
-
-      const duplicate = stateRef.current.users.find(
-        (u) => u.email.toLowerCase() === cleanEmail && u.id !== actor.id,
-      );
-      if (duplicate) {
-        return { ok: false, error: 'Alamat email sudah digunakan oleh akun lain.' };
-      }
-
-      const nextAvatar =
-        params.avatarUrl === undefined
-          ? actor.avatarUrl
-          : params.avatarUrl === null || params.avatarUrl === ''
-            ? undefined
-            : params.avatarUrl;
-
-      const updatedLocalUser: UserAccount = {
-        ...actor,
-        name: cleanName,
-        email: cleanEmail,
-        avatarUrl: nextAvatar,
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        user?: UserAccount;
+        error?: string;
       };
-
+      if (!res.ok || !payload.ok || !payload.user) {
+        return { ok: false, error: payload.error || 'Gagal menyimpan perubahan profil.' };
+      }
+      const updatedUser = payload.user;
+      invalidateApiCache('api:session:data');
       setState((prev) => ({
         ...prev,
-        users: prev.users.map((u) => (u.id === actor.id ? updatedLocalUser : u)),
+        users: prev.users.map((u) => (u.id === updatedUser.id ? { ...u, ...updatedUser } : u)),
         exams: prev.exams.map((ex) =>
-          ex.createdBy === actor.id ? { ...ex, teacherName: cleanName } : ex,
+          ex.createdBy === updatedUser.id ? { ...ex, teacherName: updatedUser.name } : ex,
         ),
         userSessions: prev.userSessions.map((s) =>
-          s.userId === actor.id
-            ? { ...s, userName: cleanName, userEmail: cleanEmail }
+          s.userId === updatedUser.id
+            ? { ...s, userName: updatedUser.name, userEmail: updatedUser.email }
             : s,
         ),
         auditLogs: appendAudit(
           prev.auditLogs,
-          updatedLocalUser,
+          updatedUser,
           'PROFILE_UPDATED',
-          `Memperbarui informasi profil (${cleanName} • ${cleanEmail})`,
+          `Memperbarui informasi profil (${updatedUser.name} • ${updatedUser.email})`,
         ),
       }));
-
-      return { ok: true, user: updatedLocalUser };
+      return { ok: true, user: updatedUser };
     },
     [authedApiRequest],
   );
@@ -3459,42 +2703,26 @@ export function useExamStore() {
         return { ok: false, error: 'Akses ditolak. Fitur ini hanya untuk akun Admin dan Guru.' };
       }
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const res = await authedApiRequest('/api/profile/avatar', {
-          method: 'POST',
-          body: JSON.stringify({ base64Data: compressedDataUrl }),
-        });
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server untuk mengunggah foto profil.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          url?: string;
-          error?: string;
-        };
-        if (!res.ok || !payload.ok || !payload.url) {
-          return { ok: false, error: payload.error || 'Gagal menyimpan foto profil di server.' };
-        }
-        const nextUrl = payload.url;
-        invalidateApiCache('api:session:data');
-        setState((prev) => ({
-          ...prev,
-          users: prev.users.map((u) => (u.id === actor.id ? { ...u, avatarUrl: nextUrl } : u)),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            actor,
-            'PROFILE_AVATAR_UPDATED',
-            'Mengganti foto profil akun',
-          ),
-        }));
-        return { ok: true, url: nextUrl };
+      const res = await authedApiRequest('/api/profile/avatar', {
+        method: 'POST',
+        body: JSON.stringify({ base64Data: compressedDataUrl }),
+      });
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server untuk mengunggah foto profil.' };
       }
-
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        url?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok || !payload.url) {
+        return { ok: false, error: payload.error || 'Gagal menyimpan foto profil di server.' };
+      }
+      const nextUrl = payload.url;
+      invalidateApiCache('api:session:data');
       setState((prev) => ({
         ...prev,
-        users: prev.users.map((u) =>
-          u.id === actor.id ? { ...u, avatarUrl: compressedDataUrl } : u,
-        ),
+        users: prev.users.map((u) => (u.id === actor.id ? { ...u, avatarUrl: nextUrl } : u)),
         auditLogs: appendAudit(
           prev.auditLogs,
           actor,
@@ -3502,7 +2730,7 @@ export function useExamStore() {
           'Mengganti foto profil akun',
         ),
       }));
-      return { ok: true, url: compressedDataUrl };
+      return { ok: true, url: nextUrl };
     },
     [authedApiRequest],
   );
@@ -3515,13 +2743,11 @@ export function useExamStore() {
       return { ok: false, error: 'Akses ditolak.' };
     }
 
-    if (mysqlEnabledRef.current && authTokenRef.current) {
-      const res = await authedApiRequest('/api/profile/avatar', { method: 'DELETE' });
-      if (!res || !res.ok) {
-        return { ok: false, error: 'Gagal menghapus foto profil di server.' };
-      }
-      invalidateApiCache('api:session:data');
+    const res = await authedApiRequest('/api/profile/avatar', { method: 'DELETE' });
+    if (!res || !res.ok) {
+      return { ok: false, error: 'Gagal menghapus foto profil di server.' };
     }
+    invalidateApiCache('api:session:data');
 
     setState((prev) => ({
       ...prev,
@@ -3561,55 +2787,23 @@ export function useExamStore() {
         return { ok: false, error: 'Konfirmasi password baru tidak cocok.' };
       }
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const res = await authedApiRequest('/api/profile/password', {
-          method: 'POST',
-          body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
-        });
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server untuk memperbarui password.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          message?: string;
-          error?: string;
-        };
-        if (!res.ok || !payload.ok) {
-          return { ok: false, error: payload.error || 'Gagal memperbarui password.' };
-        }
-        setState((prev) => ({
-          ...prev,
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            actor,
-            'PASSWORD_CHANGED',
-            'Mengubah password akun secara mandiri (bcrypt)',
-            'warning',
-          ),
-        }));
-        return { ok: true, message: payload.message || 'Password berhasil diperbarui.' };
+      const res = await authedApiRequest('/api/profile/password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
+      });
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server untuk memperbarui password.' };
       }
-
-      const storedPass = actor.password || '';
-      const isHashed =
-        storedPass.startsWith('$2a$') ||
-        storedPass.startsWith('$2b$') ||
-        storedPass.startsWith('$2y$');
-      const bcrypt = await loadBcrypt();
-      const oldValid = isHashed
-        ? await bcrypt.compare(currentPassword, storedPass)
-        : storedPass === currentPassword;
-
-      if (!oldValid) {
-        return { ok: false, error: 'Password lama yang Anda masukkan tidak sesuai.' };
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        return { ok: false, error: payload.error || 'Gagal memperbarui password.' };
       }
-
-      const hashedNew = await bcrypt.hash(newPassword, 10);
       setState((prev) => ({
         ...prev,
-        users: prev.users.map((u) =>
-          u.id === actor.id ? { ...u, password: hashedNew } : u,
-        ),
         auditLogs: appendAudit(
           prev.auditLogs,
           actor,
@@ -3618,8 +2812,7 @@ export function useExamStore() {
           'warning',
         ),
       }));
-
-      return { ok: true, message: 'Password berhasil diperbarui dan disimpan terenkripsi.' };
+      return { ok: true, message: payload.message || 'Password berhasil diperbarui.' };
     },
     [authedApiRequest],
   );
@@ -3641,83 +2834,47 @@ export function useExamStore() {
         actor.departmentOrClass,
       );
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const res = await authedApiRequest('/api/profile/subjects', {
-          method: 'PATCH',
-          body: JSON.stringify({ additionalSubjects: cleanAdditional }),
-        });
-        if (!res) {
-          return {
-            ok: false,
-            error: 'Gagal menghubungi server untuk memperbarui mata pelajaran.',
-          };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          additionalSubjects?: string[];
-          error?: string;
+      const res = await authedApiRequest('/api/profile/subjects', {
+        method: 'PATCH',
+        body: JSON.stringify({ additionalSubjects: cleanAdditional }),
+      });
+      if (!res) {
+        return {
+          ok: false,
+          error: 'Gagal menghubungi server untuk memperbarui mata pelajaran.',
         };
-        if (!res.ok || !payload.ok || !Array.isArray(payload.additionalSubjects)) {
-          return {
-            ok: false,
-            error: payload.error || 'Gagal menyimpan mata pelajaran tambahan.',
-          };
-        }
-        const serverSubjects = payload.additionalSubjects;
-        invalidateApiCache('api:session:data');
-        setState((prev) => ({
-          ...prev,
-          users: prev.users.map((u) =>
-            u.id === actor.id ? { ...u, additionalSubjects: serverSubjects } : u,
-          ),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            actor,
-            'TEACHER_SUBJECTS_UPDATED',
-            `Memperbarui mata pelajaran tambahan: ${serverSubjects.join(', ') || 'Kosong'}`,
-          ),
-        }));
-        return { ok: true, additionalSubjects: serverSubjects };
       }
-
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        additionalSubjects?: string[];
+        error?: string;
+      };
+      if (!res.ok || !payload.ok || !Array.isArray(payload.additionalSubjects)) {
+        return {
+          ok: false,
+          error: payload.error || 'Gagal menyimpan mata pelajaran tambahan.',
+        };
+      }
+      const serverSubjects = payload.additionalSubjects;
+      invalidateApiCache('api:session:data');
       setState((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
-          u.id === actor.id ? { ...u, additionalSubjects: cleanAdditional } : u,
+          u.id === actor.id ? { ...u, additionalSubjects: serverSubjects } : u,
         ),
         auditLogs: appendAudit(
           prev.auditLogs,
           actor,
           'TEACHER_SUBJECTS_UPDATED',
-          `Memperbarui mata pelajaran tambahan: ${cleanAdditional.join(', ') || 'Kosong'}`,
+          `Memperbarui mata pelajaran tambahan: ${serverSubjects.join(', ') || 'Kosong'}`,
         ),
       }));
-      return { ok: true, additionalSubjects: cleanAdditional };
+      return { ok: true, additionalSubjects: serverSubjects };
     },
     [authedApiRequest],
   );
 
   // --- Admin-Only User Account Edit & Password Recovery Operations ---
-
-  const toLocalManagedDetail = useCallback(
-    (user: UserAccount, sessions: UserLoginSession[]): AdminManagedUserDetail => {
-      const sess = sessions.find((s) => s.userId === user.id);
-      return {
-        ...user,
-        username:
-          user.username ||
-          (user.email.includes('@') ? user.email.split('@')[0] : user.identifier.toLowerCase()),
-        sessionStatus: sess?.status === 'online' ? 'online' : 'offline',
-        lastLoginAt: sess?.loginAt,
-        lastActiveAt: sess?.lastActiveAt,
-        deviceInfo: sess?.deviceInfo,
-        rateLimitLocked: Boolean(user.rateLimitLocked),
-        failedLoginAttempts: Number(user.failedLoginAttempts ?? 0),
-        rateLimitRemainingSeconds: Number(user.rateLimitRemainingSeconds ?? 0),
-      };
-    },
-    [],
-  );
 
   const fetchAdminUsers = useCallback(
     async (params?: {
@@ -3735,47 +2892,24 @@ export function useExamStore() {
       const search = (params?.search ?? '').trim();
       const role = params?.role ?? 'all';
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const qs = new URLSearchParams();
-        if (search) qs.set('search', search);
-        if (role && role !== 'all') qs.set('role', role);
-        const res = await authedApiRequest(`/api/admin/users?${qs.toString()}`);
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server untuk memuat daftar akun.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          users?: AdminManagedUserDetail[];
-          error?: string;
-        };
-        if (!res.ok || !payload.ok || !Array.isArray(payload.users)) {
-          return { ok: false, error: payload.error || 'Gagal memuat daftar akun pengguna.' };
-        }
-        return { ok: true, users: payload.users };
+      const qs = new URLSearchParams();
+      if (search) qs.set('search', search);
+      if (role && role !== 'all') qs.set('role', role);
+      const res = await authedApiRequest(`/api/admin/users?${qs.toString()}`);
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server untuk memuat daftar akun.' };
       }
-
-      const q = search.toLowerCase();
-      const sessions = stateRef.current.userSessions;
-      const list = stateRef.current.users
-        .filter((u) => {
-          if (role !== 'all' && u.role !== role) return false;
-          if (!q) return true;
-          return (
-            u.name.toLowerCase().includes(q) ||
-            u.email.toLowerCase().includes(q) ||
-            (u.username || '').toLowerCase().includes(q) ||
-            u.identifier.toLowerCase().includes(q) ||
-            u.departmentOrClass.toLowerCase().includes(q)
-          );
-        })
-        .map((u) => toLocalManagedDetail(u, sessions))
-        .sort((a, b) => {
-          if (a.role !== b.role) return a.role.localeCompare(b.role);
-          return a.name.localeCompare(b.name);
-        });
-      return { ok: true, users: list };
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        users?: AdminManagedUserDetail[];
+        error?: string;
+      };
+      if (!res.ok || !payload.ok || !Array.isArray(payload.users)) {
+        return { ok: false, error: payload.error || 'Gagal memuat daftar akun pengguna.' };
+      }
+      return { ok: true, users: payload.users };
     },
-    [authedApiRequest, toLocalManagedDetail],
+    [authedApiRequest],
   );
 
   const fetchAdminUserDetail = useCallback(
@@ -3790,32 +2924,21 @@ export function useExamStore() {
         return { ok: false, error: 'Akses ditolak: hanya Administrator yang dapat membuka detail akun.' };
       }
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const res = await authedApiRequest(`/api/admin/users/${encodeURIComponent(userId)}`);
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server untuk memuat detail akun.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          user?: AdminManagedUserDetail;
-          error?: string;
-        };
-        if (!res.ok || !payload.ok || !payload.user) {
-          return { ok: false, error: payload.error || 'Akun pengguna tidak ditemukan.' };
-        }
-        return { ok: true, user: payload.user };
+      const res = await authedApiRequest(`/api/admin/users/${encodeURIComponent(userId)}`);
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server untuk memuat detail akun.' };
       }
-
-      const found = stateRef.current.users.find((u) => u.id === userId);
-      if (!found) {
-        return { ok: false, error: 'Akun pengguna tidak ditemukan.' };
-      }
-      return {
-        ok: true,
-        user: toLocalManagedDetail(found, stateRef.current.userSessions),
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        user?: AdminManagedUserDetail;
+        error?: string;
       };
+      if (!res.ok || !payload.ok || !payload.user) {
+        return { ok: false, error: payload.error || 'Akun pengguna tidak ditemukan.' };
+      }
+      return { ok: true, user: payload.user };
     },
-    [authedApiRequest, toLocalManagedDetail],
+    [authedApiRequest],
   );
 
   const adminUpdateUser = useCallback(
@@ -3891,149 +3014,70 @@ export function useExamStore() {
               .filter((c): c is string => Boolean(c))
           : undefined;
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const res = await authedApiRequest(`/api/admin/users/${encodeURIComponent(userId)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            name: cleanName,
-            email: cleanEmail,
-            username: cleanUsername,
-            identifier: cleanIdentifier,
-            role: cleanRole,
-            departmentOrClass: cleanDept,
-            assignedClasses: cleanAssignedClasses,
-            active: cleanActive,
-          }),
-        });
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server untuk menyimpan perubahan akun.' };
-        }
-        const resJson = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          user?: AdminManagedUserDetail;
-          error?: string;
-          field?: AdminUserFieldErrorKey;
-        };
-        if (!res.ok || !resJson.ok || !resJson.user) {
-          return {
-            ok: false,
-            error: resJson.error || 'Gagal memperbarui data akun pengguna.',
-            field: resJson.field,
-            status: res.status,
-          };
-        }
-        invalidateApiCache('api:session:data');
-        const updatedUser = resJson.user;
-        setState((prev) => ({
-          ...prev,
-          users: prev.users.map((u) => (u.id === userId ? { ...u, ...updatedUser } : u)),
-          userSessions: !cleanActive
-            ? prev.userSessions.map((s) =>
-                s.userId === userId
-                  ? { ...s, status: 'offline', lastActiveAt: new Date().toISOString() }
-                  : s,
-              )
-            : prev.userSessions.map((s) =>
-                s.userId === userId
-                  ? {
-                      ...s,
-                      userName: updatedUser.name,
-                      userEmail: updatedUser.email,
-                      userRole: updatedUser.role,
-                      identifier: updatedUser.identifier,
-                      departmentOrClass: updatedUser.departmentOrClass,
-                    }
-                  : s,
-              ),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            actor,
-            'ADMIN_USER_UPDATED',
-            `Memperbarui data akun ${updatedUser.role.toUpperCase()}: ${updatedUser.name} (${updatedUser.email})`,
-            cleanActive ? 'info' : 'warning',
-          ),
-        }));
-        return { ok: true, user: updatedUser };
+      const res = await authedApiRequest(`/api/admin/users/${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: cleanName,
+          email: cleanEmail,
+          username: cleanUsername,
+          identifier: cleanIdentifier,
+          role: cleanRole,
+          departmentOrClass: cleanDept,
+          assignedClasses: cleanAssignedClasses,
+          active: cleanActive,
+        }),
+      });
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server untuk menyimpan perubahan akun.' };
       }
-
-      const existing = stateRef.current.users.find((u) => u.id === userId);
-      if (!existing) {
-        return { ok: false, error: 'Akun pengguna tidak ditemukan.' };
-      }
-      const dup = stateRef.current.users.find(
-        (u) =>
-          u.id !== userId &&
-          (u.email.toLowerCase() === cleanEmail ||
-            (u.username || '').toLowerCase() === cleanUsername ||
-            u.identifier.toLowerCase() === cleanIdentifier.toLowerCase()),
-      );
-      if (dup) {
-        if (dup.email.toLowerCase() === cleanEmail) {
-          return {
-            ok: false,
-            status: 409,
-            field: 'email',
-            error: `Email "${cleanEmail}" sudah digunakan oleh akun lain.`,
-          };
-        }
-        if ((dup.username || '').toLowerCase() === cleanUsername) {
-          return {
-            ok: false,
-            status: 409,
-            field: 'username',
-            error: `Username "${cleanUsername}" sudah digunakan oleh akun lain.`,
-          };
-        }
+      const resJson = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        user?: AdminManagedUserDetail;
+        error?: string;
+        field?: AdminUserFieldErrorKey;
+      };
+      if (!res.ok || !resJson.ok || !resJson.user) {
         return {
           ok: false,
-          status: 409,
-          field: 'identifier',
-          error: `Nomor identitas "${cleanIdentifier}" sudah terdaftar pada akun lain.`,
+          error: resJson.error || 'Gagal memperbarui data akun pengguna.',
+          field: resJson.field,
+          status: res.status,
         };
       }
-
-      const updatedUser: UserAccount = {
-        ...existing,
-        name: cleanName,
-        email: cleanEmail,
-        username: cleanUsername,
-        identifier: cleanIdentifier,
-        role: cleanRole,
-        departmentOrClass: cleanDept,
-        assignedClasses: cleanAssignedClasses,
-        active: cleanActive,
-      };
-      const nowIso = new Date().toISOString();
-      const nextSessions = stateRef.current.userSessions.map((s) =>
-        s.userId === userId
-          ? {
-              ...s,
-              userName: updatedUser.name,
-              userEmail: updatedUser.email,
-              userRole: updatedUser.role,
-              identifier: updatedUser.identifier,
-              departmentOrClass: updatedUser.departmentOrClass,
-              ...(cleanActive ? {} : { status: 'offline' as const, lastActiveAt: nowIso }),
-            }
-          : s,
-      );
-
+      invalidateApiCache('api:session:data');
+      const updatedUser = resJson.user;
       setState((prev) => ({
         ...prev,
-        users: prev.users.map((u) => (u.id === userId ? updatedUser : u)),
-        userSessions: nextSessions,
+        users: prev.users.map((u) => (u.id === userId ? { ...u, ...updatedUser } : u)),
+        userSessions: !cleanActive
+          ? prev.userSessions.map((s) =>
+              s.userId === userId
+                ? { ...s, status: 'offline', lastActiveAt: new Date().toISOString() }
+                : s,
+            )
+          : prev.userSessions.map((s) =>
+              s.userId === userId
+                ? {
+                    ...s,
+                    userName: updatedUser.name,
+                    userEmail: updatedUser.email,
+                    userRole: updatedUser.role,
+                    identifier: updatedUser.identifier,
+                    departmentOrClass: updatedUser.departmentOrClass,
+                  }
+                : s,
+            ),
         auditLogs: appendAudit(
           prev.auditLogs,
           actor,
           'ADMIN_USER_UPDATED',
-          `Memperbarui data akun ${updatedUser.role.toUpperCase()}: ${updatedUser.name} (${updatedUser.email}) · Status: ${cleanActive ? 'Aktif' : 'Nonaktif'}`,
+          `Memperbarui data akun ${updatedUser.role.toUpperCase()}: ${updatedUser.name} (${updatedUser.email})`,
           cleanActive ? 'info' : 'warning',
         ),
       }));
-
-      return { ok: true, user: toLocalManagedDetail(updatedUser, nextSessions) };
+      return { ok: true, user: updatedUser };
     },
-    [authedApiRequest, toLocalManagedDetail],
+    [authedApiRequest],
   );
 
   const adminResetUserPassword = useCallback(
@@ -4059,98 +3103,57 @@ export function useExamStore() {
       }
       const requireReset = Boolean(params.mustChangePassword);
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const res = await authedApiRequest(
-          `/api/admin/users/${encodeURIComponent(userId)}/reset-password`,
-          {
-            method: 'PUT',
-            body: JSON.stringify({
-              newPassword: nextPassword,
-              mustChangePassword: requireReset,
-            }),
-          },
-        );
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server untuk mereset kata sandi.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          user?: AdminManagedUserDetail;
-          message?: string;
-          error?: string;
-          field?: AdminUserFieldErrorKey;
-        };
-        if (!res.ok || !payload.ok || !payload.user) {
-          return {
-            ok: false,
-            error: payload.error || 'Gagal mereset kata sandi pengguna.',
-            field: payload.field,
-          };
-        }
-        invalidateApiCache('api:session:data');
-        const updated = payload.user;
-        const nowIso = new Date().toISOString();
-        setState((prev) => ({
-          ...prev,
-          users: prev.users.map((u) => (u.id === userId ? { ...u, ...updated } : u)),
-          userSessions: prev.userSessions.map((s) =>
-            s.userId === userId ? { ...s, status: 'offline', lastActiveAt: nowIso } : s,
-          ),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            actor,
-            'ADMIN_PASSWORD_RESET',
-            `Reset kata sandi akun ${updated.role.toUpperCase()} [target:${userId}]: ${updated.name} (${updated.email})`,
-            'warning',
-          ),
-        }));
-        return {
-          ok: true,
-          user: updated,
-          message: payload.message || `Kata sandi ${updated.name} berhasil direset.`,
-        };
-      }
-
-      const target = stateRef.current.users.find((u) => u.id === userId);
-      if (!target) {
-        return { ok: false, error: 'Akun pengguna tidak ditemukan.' };
-      }
-
-      const bcrypt = await loadBcrypt();
-      const hashedNew = await bcrypt.hash(nextPassword, 10);
-      const nowIso = new Date().toISOString();
-      const updatedUser: UserAccount = {
-        ...target,
-        password: hashedNew,
-        mustChangePassword: requireReset,
-        rateLimitLocked: false,
-        failedLoginAttempts: 0,
-        rateLimitRemainingSeconds: 0,
-      };
-      const nextSessions = stateRef.current.userSessions.map((s) =>
-        s.userId === userId ? { ...s, status: 'offline' as const, lastActiveAt: nowIso } : s,
+      const res = await authedApiRequest(
+        `/api/admin/users/${encodeURIComponent(userId)}/reset-password`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            newPassword: nextPassword,
+            mustChangePassword: requireReset,
+          }),
+        },
       );
-
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server untuk mereset kata sandi.' };
+      }
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        user?: AdminManagedUserDetail;
+        message?: string;
+        error?: string;
+        field?: AdminUserFieldErrorKey;
+      };
+      if (!res.ok || !payload.ok || !payload.user) {
+        return {
+          ok: false,
+          error: payload.error || 'Gagal mereset kata sandi pengguna.',
+          field: payload.field,
+        };
+      }
+      invalidateApiCache('api:session:data');
+      const updated = payload.user;
+      const nowIso = new Date().toISOString();
       setState((prev) => ({
         ...prev,
-        users: prev.users.map((u) => (u.id === userId ? updatedUser : u)),
-        userSessions: nextSessions,
+        users: prev.users.map((u) => (u.id === userId ? { ...u, ...updated } : u)),
+        userSessions: prev.userSessions.map((s) =>
+          s.userId === userId ? { ...s, status: 'offline', lastActiveAt: nowIso } : s,
+        ),
         auditLogs: appendAudit(
           prev.auditLogs,
           actor,
           'ADMIN_PASSWORD_RESET',
-          `Reset kata sandi akun ${updatedUser.role.toUpperCase()} [target:${userId}]: ${updatedUser.name} (${updatedUser.email})${requireReset ? ' · Wajib ganti sandi saat login berikutnya' : ''}`,
+          `Reset kata sandi akun ${updated.role.toUpperCase()} [target:${userId}]: ${updated.name} (${updated.email})`,
           'warning',
         ),
       }));
-
       return {
         ok: true,
-        user: toLocalManagedDetail(updatedUser, nextSessions),
-        message: `Kata sandi untuk ${updatedUser.name} berhasil direset dan dienkripsi.`,
+        user: updated,
+        message: payload.message || `Kata sandi ${updated.name} berhasil direset.`,
       };
     },
-    [authedApiRequest, toLocalManagedDetail],
+    [authedApiRequest],
   );
 
   const adminUnlockUserRateLimit = useCallback(
@@ -4163,47 +3166,21 @@ export function useExamStore() {
       }
       const target = stateRef.current.users.find((u) => u.id === userId);
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const res = await authedApiRequest(
-          `/api/admin/users/${encodeURIComponent(userId)}/unlock-rate-limit`,
-          { method: 'POST' },
-        );
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server saat membuka kunci rate limit.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          message?: string;
-          error?: string;
-        };
-        if (!res.ok || !payload.ok) {
-          return { ok: false, error: payload.error || 'Gagal membuka kunci rate limit.' };
-        }
-        setState((prev) => ({
-          ...prev,
-          users: prev.users.map((u) =>
-            u.id === userId
-              ? { ...u, rateLimitLocked: false, failedLoginAttempts: 0, rateLimitRemainingSeconds: 0 }
-              : u,
-          ),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            actor,
-            'ADMIN_RATE_LIMIT_UNLOCKED',
-            `Membuka kunci rate-limit login untuk ${target?.name || userId}`,
-            'info',
-          ),
-        }));
-        return {
-          ok: true,
-          message: payload.message || `Kunci rate-limit login telah dibuka.`,
-        };
+      const res = await authedApiRequest(
+        `/api/admin/users/${encodeURIComponent(userId)}/unlock-rate-limit`,
+        { method: 'POST' },
+      );
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server saat membuka kunci rate limit.' };
       }
-
-      if (!target) {
-        return { ok: false, error: 'Akun pengguna tidak ditemukan.' };
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        return { ok: false, error: payload.error || 'Gagal membuka kunci rate limit.' };
       }
-
       setState((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
@@ -4215,13 +3192,13 @@ export function useExamStore() {
           prev.auditLogs,
           actor,
           'ADMIN_RATE_LIMIT_UNLOCKED',
-          `Membuka kunci rate-limit login untuk ${target.name} (${target.username || target.email})`,
+          `Membuka kunci rate-limit login untuk ${target?.name || userId}`,
           'info',
         ),
       }));
       return {
         ok: true,
-        message: `Kunci rate-limit login untuk ${target.name} berhasil dibuka.`,
+        message: payload.message || `Kunci rate-limit login telah dibuka.`,
       };
     },
     [authedApiRequest],
@@ -4238,46 +3215,22 @@ export function useExamStore() {
       const target = stateRef.current.users.find((u) => u.id === userId);
       const nowIso = new Date().toISOString();
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const res = await authedApiRequest(
-          `/api/admin/users/${encodeURIComponent(userId)}/reset-sessions`,
-          { method: 'POST' },
-        );
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server saat mereset sesi perangkat.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          message?: string;
-          error?: string;
-        };
-        if (!res.ok || !payload.ok) {
-          return { ok: false, error: payload.error || 'Gagal mereset sesi perangkat.' };
-        }
-        invalidateApiCache('api:session:data');
-        setState((prev) => ({
-          ...prev,
-          userSessions: prev.userSessions.map((s) =>
-            s.userId === userId ? { ...s, status: 'offline', lastActiveAt: nowIso } : s,
-          ),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            actor,
-            'ADMIN_USER_SESSION_RESET',
-            `Mereset sesi perangkat aktif untuk ${target?.name || userId}`,
-            'warning',
-          ),
-        }));
-        return {
-          ok: true,
-          message: payload.message || `Sesi perangkat aktif berhasil diputus.`,
-        };
+      const res = await authedApiRequest(
+        `/api/admin/users/${encodeURIComponent(userId)}/reset-sessions`,
+        { method: 'POST' },
+      );
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server saat mereset sesi perangkat.' };
       }
-
-      if (!target) {
-        return { ok: false, error: 'Akun pengguna tidak ditemukan.' };
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        return { ok: false, error: payload.error || 'Gagal mereset sesi perangkat.' };
       }
-
+      invalidateApiCache('api:session:data');
       setState((prev) => ({
         ...prev,
         userSessions: prev.userSessions.map((s) =>
@@ -4287,13 +3240,13 @@ export function useExamStore() {
           prev.auditLogs,
           actor,
           'ADMIN_USER_SESSION_RESET',
-          `Mereset sesi perangkat aktif untuk ${target.name} (${target.email})`,
+          `Mereset sesi perangkat aktif untuk ${target?.name || userId}`,
           'warning',
         ),
       }));
       return {
         ok: true,
-        message: `Seluruh sesi perangkat untuk ${target.name} telah diputus.`,
+        message: payload.message || `Sesi perangkat aktif berhasil diputus.`,
       };
     },
     [authedApiRequest],
@@ -4326,59 +3279,29 @@ export function useExamStore() {
         return { ok: false, error: 'Kata sandi baru harus berbeda dari kata sandi sementara.' };
       }
 
-      if (mysqlEnabledRef.current && authTokenRef.current) {
-        const res = await authedApiRequest('/api/auth/complete-password-reset', {
-          method: 'POST',
-          body: JSON.stringify({
-            currentPassword: oldPass,
-            newPassword: nextPass,
-            confirmPassword: confirmPass,
-          }),
-        });
-        if (!res) {
-          return { ok: false, error: 'Gagal menghubungi server untuk memperbarui kata sandi.' };
-        }
-        const payload = (await res.json().catch(() => ({ ok: false }))) as {
-          ok: boolean;
-          error?: string;
-        };
-        if (!res.ok || !payload.ok) {
-          return { ok: false, error: payload.error || 'Gagal memperbarui kata sandi.' };
-        }
-        invalidateApiCache('api:session:data');
-        setState((prev) => ({
-          ...prev,
-          users: prev.users.map((u) =>
-            u.id === actor.id ? { ...u, mustChangePassword: false } : u,
-          ),
-        }));
-        return { ok: true };
+      const res = await authedApiRequest('/api/auth/complete-password-reset', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: oldPass,
+          newPassword: nextPass,
+          confirmPassword: confirmPass,
+        }),
+      });
+      if (!res) {
+        return { ok: false, error: 'Gagal menghubungi server untuk memperbarui kata sandi.' };
       }
-
-      const storedPass = actor.password || '';
-      const isHashed =
-        storedPass.startsWith('$2a$') ||
-        storedPass.startsWith('$2b$') ||
-        storedPass.startsWith('$2y$');
-      const bcrypt = await loadBcrypt();
-      const oldValid = isHashed
-        ? await bcrypt.compare(oldPass, storedPass)
-        : storedPass === oldPass;
-      if (!oldValid) {
-        return { ok: false, error: 'Kata sandi sementara yang Anda masukkan tidak sesuai.' };
+      const payload = (await res.json().catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        return { ok: false, error: payload.error || 'Gagal memperbarui kata sandi.' };
       }
-      const hashedNew = await bcrypt.hash(nextPass, 10);
+      invalidateApiCache('api:session:data');
       setState((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
-          u.id === actor.id ? { ...u, password: hashedNew, mustChangePassword: false } : u,
-        ),
-        auditLogs: appendAudit(
-          prev.auditLogs,
-          actor,
-          'PASSWORD_CHANGED_ON_LOGIN',
-          'Menyelesaikan pembaruan kata sandi wajib setelah reset oleh Administrator',
-          'info',
+          u.id === actor.id ? { ...u, mustChangePassword: false } : u,
         ),
       }));
       return { ok: true };
@@ -4398,7 +3321,6 @@ export function useExamStore() {
       isSessionLoading,
       syncFromMysql,
       loginWithCredentials,
-      loginAsUser,
       logout,
       createUser,
       createUsersBatch,
@@ -4406,7 +3328,6 @@ export function useExamStore() {
       toggleUserActive,
       deleteUser,
       updateGlobalConfig,
-      resetDemoData,
       fetchMyExams,
       createExam,
       updateExam,
@@ -4459,7 +3380,6 @@ export function useExamStore() {
       isSessionLoading,
       syncFromMysql,
       loginWithCredentials,
-      loginAsUser,
       logout,
       createUser,
       createUsersBatch,
@@ -4467,7 +3387,6 @@ export function useExamStore() {
       toggleUserActive,
       deleteUser,
       updateGlobalConfig,
-      resetDemoData,
       fetchMyExams,
       createExam,
       updateExam,

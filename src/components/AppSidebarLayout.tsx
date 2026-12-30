@@ -67,8 +67,6 @@ interface AppSidebarLayoutProps {
   onOpenProfile?: () => void;
   quickSearchItems?: QuickSearchItem[];
   notifications?: HeaderNotificationItem[];
-  canSwitchRole?: boolean;
-  onSwitchRole?: (role: "admin" | "guru") => void;
   /** Current page/tab identifier; triggers smooth scroll-to-top and fade-in transition */
   pageKey?: string;
   /** External loading indicator for slim topbar progress bar (API fetch / background sync) */
@@ -335,8 +333,6 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
   onOpenProfile,
   quickSearchItems,
   notifications,
-  canSwitchRole,
-  onSwitchRole,
   pageKey,
   isPageLoading = false,
   isContentLoading = false,
@@ -839,8 +835,6 @@ export const AppSidebarLayout = memo(function AppSidebarLayout({
           hamburgerRef={hamburgerRef}
           quickSearchItems={quickSearchItems}
           notifications={notifications}
-          canSwitchRole={canSwitchRole}
-          onSwitchRole={onSwitchRole}
           isPageLoading={showTopProgress}
         />
 

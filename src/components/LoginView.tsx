@@ -11,26 +11,24 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  GraduationCap,
   HelpCircle,
   KeyRound,
   Loader2,
   Lock,
   Mail,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
-  UserCog,
   X,
 } from "lucide-react";
 import loginHeroImg from "../assets/images/Ujian_Online.png";
 import schoolBgWebp from "../assets/school-bg.webp";
 import { DatabaseStatus } from "../store/useExamStore";
-import { GlobalSecurityConfig, UserAccount, UserRole } from "../types";
+import { GlobalSecurityConfig, UserAccount } from "../types";
 import { KemenagLogo } from "./KemenagLogo";
 import { AnimatedModal } from "./ui/AnimatedModal";
 
 interface LoginViewProps {
-  users: UserAccount[];
   activeExamsCount?: number;
   globalConfig: GlobalSecurityConfig;
   dbStatus?: DatabaseStatus;
@@ -38,57 +36,23 @@ interface LoginViewProps {
     email: string,
     password: string,
   ) => Promise<{ ok: true; user: UserAccount } | { ok: false; error: string }>;
-  onLoginAsUser: (
-    userId: string,
-  ) => { ok: true } | { ok: false; error: string };
+  onRetryConnection?: () => void;
 }
 
 interface FieldErrors {
   identifier?: string;
   password?: string;
 }
-const DEMO_ROLES: {
-  role: UserRole;
-  shortTitle: string;
-  subtitle: string;
-  accent: string;
-  icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  {
-    role: "admin",
-    shortTitle: "Admin",
-    subtitle: "Kelola user & sistem",
-    accent: "border-slate-300 bg-slate-900 text-white hover:bg-slate-800",
-    icon: UserCog,
-  },
-  {
-    role: "guru",
-    shortTitle: "Guru",
-    subtitle: "Bank soal & nilai",
-    accent:
-      "border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100",
-    icon: BookOpen,
-  },
-  {
-    role: "siswa",
-    shortTitle: "Siswa",
-    subtitle: "Ruang ujian CBT",
-    accent: "border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100",
-    icon: GraduationCap,
-  },
-];
 
 export const LoginView = memo(function LoginView({
-  users,
   activeExamsCount = 0,
   globalConfig,
   dbStatus,
   onLoginWithCredentials,
-  onLoginAsUser,
+  onRetryConnection,
 }: LoginViewProps) {
-  const isMysqlMode = dbStatus?.mode === "mysql";
-  const isCheckingDb = dbStatus?.mode === "checking";
-  const isLocalDemoMode = dbStatus?.mode === "local" || !dbStatus;
+  const isCheckingDb = !dbStatus || dbStatus.mode === "checking";
+  const isServerReady = dbStatus?.mode === "mysql";
 
   const [identifier, setIdentifier] = useState(() => {
     try {
@@ -97,11 +61,9 @@ export const LoginView = memo(function LoginView({
     } catch {
       // ignore storage failure
     }
-    return isLocalDemoMode ? "siswa@auraexam.sch.id" : "";
+    return "";
   });
-  const [password, setPassword] = useState(() =>
-    isLocalDemoMode ? "password123" : "",
-  );
+  const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(() => {
     try {
       return Boolean(window.localStorage.getItem(REMEMBER_LOGIN_STORAGE_KEY));
@@ -112,6 +74,7 @@ export const LoginView = memo(function LoginView({
 
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
@@ -119,8 +82,6 @@ export const LoginView = memo(function LoginView({
   const identifierInputRef = useRef<HTMLInputElement | null>(null);
   const passwordInputRef = useRef<HTMLInputElement | null>(null);
   const errorBannerRef = useRef<HTMLDivElement | null>(null);
-  const hasTouchedFieldsRef = useRef(false);
-  const hasInitializedDemoDefaultsRef = useRef(isLocalDemoMode);
 
   useEffect(() => {
     if (authError && errorBannerRef.current) {
@@ -131,43 +92,23 @@ export const LoginView = memo(function LoginView({
     }
   }, [authError]);
 
-  useEffect(() => {
-    if (
-      isLocalDemoMode &&
-      !hasInitializedDemoDefaultsRef.current &&
-      !hasTouchedFieldsRef.current
-    ) {
-      hasInitializedDemoDefaultsRef.current = true;
-      setIdentifier((prev) => {
-        if (prev) return prev;
-        try {
-          const saved = window.localStorage.getItem(REMEMBER_LOGIN_STORAGE_KEY);
-          if (saved) return saved;
-        } catch {
-          // ignore
-        }
-        return "siswa@auraexam.sch.id";
-      });
-      setPassword((prev) => (prev ? prev : "password123"));
-    } else if (isMysqlMode) {
-      setIdentifier((prev) => {
-        try {
-          if (window.localStorage.getItem(REMEMBER_LOGIN_STORAGE_KEY))
-            return prev;
-        } catch {
-          // ignore
-        }
-        return prev === "siswa@auraexam.sch.id" && !hasTouchedFieldsRef.current
-          ? ""
-          : prev;
-      });
-      setPassword((prev) =>
-        prev === "password123" && !hasTouchedFieldsRef.current ? "" : prev,
-      );
+  const handleRetryConnection = async () => {
+    if (!onRetryConnection || isRetrying) return;
+    setIsRetrying(true);
+    try {
+      await Promise.resolve(onRetryConnection());
+    } finally {
+      setIsRetrying(false);
     }
-  }, [isLocalDemoMode, isMysqlMode]);
+  };
 
   const authenticate = async (rawIdentifier: string, rawPassword: string) => {
+    if (!isServerReady) {
+      setAuthError(
+        "Server ujian belum terhubung ke database. Silakan coba lagi atau hubungi pengawas ujian.",
+      );
+      return;
+    }
     const trimmedIdentifier = rawIdentifier.trim();
     const nextFieldErrors: FieldErrors = {};
 
@@ -225,39 +166,8 @@ export const LoginView = memo(function LoginView({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || !isServerReady) return;
     await authenticate(identifier, password);
-  };
-
-  const handleQuickLogin = (role: UserRole) => {
-    if (isSubmitting) return;
-    setFieldErrors({});
-    setAuthError(null);
-    const demoUser = users.find((u) => u.role === role && u.active);
-    if (!demoUser) {
-      setAuthError("Akun demo untuk peran ini tidak tersedia saat ini.");
-      return;
-    }
-    const res = onLoginAsUser(demoUser.id);
-    if ("error" in res) {
-      setAuthError(res.error);
-    }
-  };
-
-  const handleSimulateAuthScenario = async (
-    scenario: "unknown_email" | "wrong_password",
-  ) => {
-    if (isSubmitting) return;
-    const simIdentifier =
-      scenario === "unknown_email"
-        ? "tidak.terdaftar@auraexam.sch.id"
-        : "siswa@auraexam.sch.id";
-    const simPassword =
-      scenario === "unknown_email" ? "password123" : "sandi-keliru-999";
-
-    setIdentifier(simIdentifier);
-    setPassword(simPassword);
-    await authenticate(simIdentifier, simPassword);
   };
 
   return (
@@ -403,6 +313,43 @@ export const LoginView = memo(function LoginView({
               </div>
             )}
 
+            {dbStatus?.mode === "error" && (
+              <div
+                role="alert"
+                className="mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900"
+              >
+                <div className="flex items-start gap-2.5">
+                  <ShieldAlert
+                    className="w-4 h-4 text-rose-600 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold">Server Tidak Terhubung</p>
+                    <p className="text-xs text-rose-800 mt-1 leading-relaxed break-words">
+                      {dbStatus.error ||
+                        "Tidak dapat terhubungi ke server basis data. Login dinonaktifkan hingga layanan tersedia kembali."}
+                    </p>
+                    {onRetryConnection && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRetryConnection()}
+                        disabled={isRetrying || isCheckingDb}
+                        className="mt-2.5 inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-white border border-rose-300 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${isRetrying ? "animate-spin" : ""}`}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {isRetrying ? "Menghubungkan ulang..." : "Coba Sambungkan Ulang"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Unified Anti-Enumeration Error Alert Banner */}
             <AnimatePresence>
               {authError && (
@@ -453,7 +400,6 @@ export const LoginView = memo(function LoginView({
                     autoComplete="username"
                     value={identifier}
                     onChange={(e) => {
-                      hasTouchedFieldsRef.current = true;
                       setIdentifier(e.target.value);
                       if (fieldErrors.identifier) {
                         setFieldErrors((prev) => ({
@@ -510,7 +456,6 @@ export const LoginView = memo(function LoginView({
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => {
-                      hasTouchedFieldsRef.current = true;
                       setPassword(e.target.value);
                       if (fieldErrors.password) {
                         setFieldErrors((prev) => ({
@@ -599,9 +544,9 @@ export const LoginView = memo(function LoginView({
               {/* Primary Submit CTA */}
               <button
                 type="submit"
-                disabled={isSubmitting}
-                aria-busy={isSubmitting}
-                className="w-full min-h-[46px] scroll-my-16 bg-emerald-700 hover:bg-emerald-800 disabled:bg-emerald-600 disabled:cursor-not-allowed text-white font-semibold text-sm py-2.5 px-4 rounded-xl transition-all shadow-sm shadow-emerald-900/10 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 active:scale-[0.99]"
+                disabled={isSubmitting || isCheckingDb || !isServerReady}
+                aria-busy={isSubmitting || isCheckingDb}
+                className="w-full min-h-[46px] scroll-my-16 bg-emerald-700 hover:bg-emerald-800 disabled:bg-emerald-600/70 disabled:cursor-not-allowed text-white font-semibold text-sm py-2.5 px-4 rounded-xl transition-all shadow-sm shadow-emerald-900/10 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 active:scale-[0.99]"
               >
                 {isSubmitting ? (
                   <>
@@ -610,6 +555,14 @@ export const LoginView = memo(function LoginView({
                       aria-hidden="true"
                     />
                     <span>Memverifikasi...</span>
+                  </>
+                ) : isCheckingDb ? (
+                  <>
+                    <Loader2
+                      className="w-4 h-4 animate-spin shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>Memeriksa server...</span>
                   </>
                 ) : (
                   <>

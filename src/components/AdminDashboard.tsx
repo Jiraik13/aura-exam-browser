@@ -25,7 +25,11 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { DatabaseStatus } from "../store/useExamStore";
+import {
+  CreateUserResult,
+  CreateUsersBatchResult,
+  DatabaseStatus,
+} from "../store/useExamStore";
 import {
   AdminManagedUserDetail,
   AdminPasswordResetResult,
@@ -109,10 +113,10 @@ interface AdminDashboardProps {
   onLogout: () => void;
   onCreateUser: (
     payload: Omit<UserAccount, "id" | "createdAt" | "active">,
-  ) => void;
+  ) => Promise<CreateUserResult>;
   onCreateUsersBatch: (
     payloads: Array<Omit<UserAccount, "id" | "createdAt" | "active">>,
-  ) => number;
+  ) => Promise<CreateUsersBatchResult>;
   onUpdateTeacherAssignedClasses: (
     userId: string,
     assignedClasses: string[],
@@ -176,7 +180,6 @@ interface AdminDashboardProps {
   onDeleteQuestionMedia: (examId: string, url?: string | null) => Promise<void>;
   onUpdateGlobalConfig: (patch: Partial<GlobalSecurityConfig>) => void;
   onUnlockAttempt: (attemptId: string) => void;
-  onResetDemoData: () => void;
   onDownloadBackupJson: () => Promise<{
     ok: boolean;
     filename?: string;
@@ -190,10 +193,20 @@ interface AdminDashboardProps {
   onRestoreBackup: (
     archive: BackupArchive,
     mode: "merge" | "replace",
-  ) => Promise<{ ok: boolean; message?: string; error?: string }>;
+  ) => Promise<{
+    ok: boolean;
+    message?: string;
+    error?: string;
+    restoredCredentials?: Array<{
+      id: string;
+      name: string;
+      email: string;
+      temporaryPassword: string;
+    }>;
+  }>;
   onFetchTrafficTelemetry: (force?: boolean) => Promise<{
     ok: boolean;
-    mode: "mysql" | "local";
+    mode: "mysql";
     telemetry?: ServerTrafficTelemetry;
     error?: string;
   }>;
@@ -236,8 +249,6 @@ interface AdminDashboardProps {
   onAdminResetUserSessions: (
     userId: string,
   ) => Promise<{ ok: true; message: string } | { ok: false; error: string }>;
-  canSwitchRole?: boolean;
-  onSwitchRole?: (role: "admin" | "guru") => void;
 }
 
 const ACTIVE_TAB_LABEL_MAP: Record<AdminTab, string> = {
@@ -318,7 +329,6 @@ export const AdminDashboard = memo(function AdminDashboard({
   onDeleteQuestionMedia,
   onUpdateGlobalConfig,
   onUnlockAttempt,
-  onResetDemoData,
   onDownloadBackupJson,
   onDownloadBackupSql,
   onRestoreBackup,
@@ -333,8 +343,6 @@ export const AdminDashboard = memo(function AdminDashboard({
   onAdminResetUserPassword,
   onAdminUnlockUserRateLimit,
   onAdminResetUserSessions,
-  canSwitchRole = false,
-  onSwitchRole,
 }: AdminDashboardProps) {
   const adminNavKey = `aura_admin_tab_${currentUser.id}`;
   const adminSubKey = `aura_admin_sub_${currentUser.id}`;
@@ -617,7 +625,17 @@ export const AdminDashboard = memo(function AdminDashboard({
     async (
       archive: BackupArchive,
       mode: "merge" | "replace",
-    ): Promise<{ ok: boolean; error?: string }> => {
+    ): Promise<{
+      ok: boolean;
+      message?: string;
+      error?: string;
+      restoredCredentials?: Array<{
+        id: string;
+        name: string;
+        email: string;
+        temporaryPassword: string;
+      }>;
+    }> => {
       if (backupBusyRef.current)
         return { ok: false, error: "Proses backup lain sedang berjalan." };
       setBackupBusy("restore");
@@ -627,7 +645,11 @@ export const AdminDashboard = memo(function AdminDashboard({
           return { ok: false, error: res.error || "Gagal memulihkan backup." };
         }
         showToast(res.message || "Data backup berhasil dipulihkan.");
-        return { ok: true };
+        return {
+          ok: true,
+          message: res.message,
+          restoredCredentials: res.restoredCredentials,
+        };
       } finally {
         setBackupBusy(null);
       }
@@ -1289,8 +1311,6 @@ export const AdminDashboard = memo(function AdminDashboard({
       onOpenProfile={handleOpenProfile}
       quickSearchItems={quickSearchItems}
       notifications={notifications}
-      canSwitchRole={canSwitchRole}
-      onSwitchRole={onSwitchRole}
       pageKey={adminPageKey}
       isPageLoading={isLoadingData || isRefreshing}
       isContentLoading={isLoadingData}
@@ -1405,7 +1425,6 @@ export const AdminDashboard = memo(function AdminDashboard({
         {activeTab === "traffic" && (
           <AdminTrafficPanel
             globalConfig={globalConfig}
-            dbMode={dbStatus.mode}
             fallbackInExam={monitorStats.inExamStudents}
             fallbackOnline={monitorStats.onlineStudents}
             onUpdateGlobalConfig={onUpdateGlobalConfig}
@@ -1473,7 +1492,6 @@ export const AdminDashboard = memo(function AdminDashboard({
             onEnsureExamQuestions={onEnsureExamQuestions}
             onUploadQuestionMedia={onUploadQuestionMedia}
             onDeleteQuestionMedia={onDeleteQuestionMedia}
-            onResetDemoData={onResetDemoData}
             onShowToast={showToast}
           />
         )}

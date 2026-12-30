@@ -851,7 +851,7 @@ interface CreateExamModalProps {
   onClose: () => void;
   onCreateExam: (
     examData: Omit<Exam, 'id' | 'createdAt' | 'createdBy' | 'teacherName' | 'questions'>,
-  ) => string;
+  ) => Promise<string>;
   onUpdateTeacherSubjects: (
     additionalSubjects: string[],
   ) => Promise<{ ok: true; additionalSubjects: string[] } | { ok: false; error: string }>;
@@ -879,10 +879,12 @@ const CreateExamModal = memo(function CreateExamModal({
   const [examScheduledDate, setExamScheduledDate] = useState(getDefaultTodayDate);
   const [examScheduledStartTime, setExamScheduledStartTime] = useState('07:30');
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setSubmitError(null);
+    setIsCreating(false);
     setExamSubject((prev) =>
       teacherSubjects.allSubjects.some((s) => s.toLowerCase() === prev.trim().toLowerCase())
         ? prev
@@ -896,9 +898,9 @@ const CreateExamModal = memo(function CreateExamModal({
     });
   }, [open, allowedClasses, teacherSubjects]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!examTitle.trim()) return;
+    if (isCreating || !examTitle.trim()) return;
     if (allowedClasses.length === 0) {
       setSubmitError(
         'Belum ada kelas yang ditugaskan Admin untuk akun Anda. Hubungi Administrator.',
@@ -908,40 +910,50 @@ const CreateExamModal = memo(function CreateExamModal({
     const allowedSet = new Set(allowedClasses.map((c) => c.toLowerCase()));
     const validSelected = examTargetClasses.filter((c) => allowedSet.has(c.toLowerCase()));
     const classes = validSelected.length > 0 ? validSelected : [allowedClasses[0]];
-    const createdId = onCreateExam({
-      title: examTitle.trim(),
-      subject: examSubject.trim() || teacherSubjects.primarySubject,
-      targetClasses: classes,
-      token: generateExamToken(),
-      durationMinutes: Math.max(5, examDuration),
-      passingScore: Math.min(100, Math.max(0, examPassingScore)),
-      scheduledDate: examScheduledDate || undefined,
-      scheduledStartTime: examScheduledStartTime || undefined,
-      status: 'draft',
-      security: {
-        requireFullscreen: globalConfig.enforceFullscreenDefault,
-        blockShortcuts: globalConfig.strictContextMenuBlock,
-        maxViolations: globalConfig.defaultMaxViolations,
-        shuffleQuestions: false,
-        showResultToStudent: true,
-      },
-    });
-    if (!createdId) {
-      setSubmitError(
-        'Paket ujian tidak dapat dibuat karena kelas yang dipilih tidak sesuai penugasan Admin.',
-      );
-      return;
-    }
-    setExamTitle('');
+    setIsCreating(true);
     setSubmitError(null);
-    onClose();
-    onExamCreated(createdId, classes.length);
+    try {
+      const createdId = await onCreateExam({
+        title: examTitle.trim(),
+        subject: examSubject.trim() || teacherSubjects.primarySubject,
+        targetClasses: classes,
+        token: generateExamToken(),
+        durationMinutes: Math.max(5, examDuration),
+        passingScore: Math.min(100, Math.max(0, examPassingScore)),
+        scheduledDate: examScheduledDate || undefined,
+        scheduledStartTime: examScheduledStartTime || undefined,
+        status: 'draft',
+        security: {
+          requireFullscreen: globalConfig.enforceFullscreenDefault,
+          blockShortcuts: globalConfig.strictContextMenuBlock,
+          maxViolations: globalConfig.defaultMaxViolations,
+          shuffleQuestions: false,
+          showResultToStudent: true,
+        },
+      });
+      if (!createdId) {
+        setSubmitError(
+          'Gagal membuat paket ujian di server. Periksa koneksi atau kesesuaian kelas target dengan penugasan Admin lalu coba lagi.',
+        );
+        return;
+      }
+      setExamTitle('');
+      onClose();
+      onExamCreated(createdId, classes.length);
+    } catch {
+      setSubmitError('Terjadi kesalahan jaringan saat membuat paket ujian. Silakan coba lagi.');
+    } finally {
+      setIsCreating(false);
+    }
   };
 
   return (
     <AnimatedModal
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!isCreating) onClose();
+      }}
+      closeOnBackdrop={!isCreating}
       maxWidthClass="max-w-lg"
       ariaLabel="Buat Paket Ujian Baru"
     >
@@ -950,13 +962,14 @@ const CreateExamModal = memo(function CreateExamModal({
         <button
           type="button"
           onClick={onClose}
+          disabled={isCreating}
           aria-label="Tutup modal"
-          className="p-2 rounded-lg text-slate-400 hover:bg-slate-100"
+          className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 disabled:opacity-50"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
-      <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+      <form onSubmit={(e) => void handleSubmit(e)} className="p-5 sm:p-6 space-y-4 overflow-y-auto">
         {allowedClasses.length === 0 && (
           <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -1058,16 +1071,19 @@ const CreateExamModal = memo(function CreateExamModal({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[40px] px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100"
+            disabled={isCreating}
+            className="min-h-[40px] px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
           >
             Batal
           </button>
           <button
             type="submit"
-            disabled={allowedClasses.length === 0 || examTargetClasses.length === 0}
-            className="min-h-[40px] px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold whitespace-nowrap"
+            disabled={isCreating || allowedClasses.length === 0 || examTargetClasses.length === 0}
+            aria-busy={isCreating}
+            className="min-h-[40px] px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold whitespace-nowrap inline-flex items-center gap-2"
           >
-            Buat &amp; Isi Soal
+            {isCreating && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+            <span>{isCreating ? 'Menyimpan...' : 'Buat & Isi Soal'}</span>
           </button>
         </div>
       </form>
@@ -1095,7 +1111,7 @@ interface TeacherExamListPanelProps {
   onDuplicateOtherExam: (exam: Exam) => void;
   onCreateExam: (
     examData: Omit<Exam, 'id' | 'createdAt' | 'createdBy' | 'teacherName' | 'questions'>,
-  ) => string;
+  ) => Promise<string>;
   onExamCreated: (examId: string, classCount: number) => void;
   onUpdateExam: (
     examId: string,

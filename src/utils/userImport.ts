@@ -22,14 +22,6 @@ export interface TableTemplateSpec {
   filenameXls: string;
   headers: string[];
   headerKeys: Array<'role' | 'name' | 'email' | 'identifier' | 'departmentOrClass' | 'password'>;
-  sampleRows: Array<{
-    role: UserRole;
-    name: string;
-    email: string;
-    identifier: string;
-    departmentOrClass: string;
-    password: string;
-  }>;
 }
 
 export const USER_TABLE_TEMPLATES: Record<UserImportMode, TableTemplateSpec> = {
@@ -37,104 +29,21 @@ export const USER_TABLE_TEMPLATES: Record<UserImportMode, TableTemplateSpec> = {
     filenameXls: 'template_import_siswa.xls',
     headers: ['Nama Lengkap', 'Email Login', 'NISN', 'Kelas', 'Kata Sandi'],
     headerKeys: ['name', 'email', 'identifier', 'departmentOrClass', 'password'],
-    sampleRows: [
-      {
-        role: 'siswa',
-        name: 'Bintang Ramadhan',
-        email: 'bintang@auraexam.sch.id',
-        identifier: 'NISN 0074829111',
-        departmentOrClass: 'XII IPA 1',
-        password: 'password123',
-      },
-      {
-        role: 'siswa',
-        name: 'Citra Lestari',
-        email: 'citra@auraexam.sch.id',
-        identifier: 'NISN 0074829112',
-        departmentOrClass: 'XII IPA 2',
-        password: 'password123',
-      },
-      {
-        role: 'siswa',
-        name: 'Dimas Pratama',
-        email: 'dimas@auraexam.sch.id',
-        identifier: 'NISN 0074829113',
-        departmentOrClass: 'XII IPS 1',
-        password: 'siswa2026',
-      },
-    ],
   },
   guru: {
     filenameXls: 'template_import_guru.xls',
     headers: ['Nama Lengkap', 'Email Login', 'NIP', 'Mata Pelajaran', 'Kata Sandi'],
     headerKeys: ['name', 'email', 'identifier', 'departmentOrClass', 'password'],
-    sampleRows: [
-      {
-        role: 'guru',
-        name: 'Drs. Agus Salim',
-        email: 'agus.guru@auraexam.sch.id',
-        identifier: 'NIP 197905122008011005',
-        departmentOrClass: 'Fisika & IPA',
-        password: 'password123',
-      },
-      {
-        role: 'guru',
-        name: 'Rina Kartika',
-        email: 'rina.guru@auraexam.sch.id',
-        identifier: 'NIP 198611032014022003',
-        departmentOrClass: 'Bahasa Inggris',
-        password: 'guru2026',
-      },
-    ],
   },
   mixed: {
     filenameXls: 'template_import_siswa_dan_guru.xls',
     headers: ['Peran', 'Nama Lengkap', 'Email Login', 'NISN / NIP', 'Kelas / Mapel', 'Kata Sandi'],
     headerKeys: ['role', 'name', 'email', 'identifier', 'departmentOrClass', 'password'],
-    sampleRows: [
-      {
-        role: 'siswa',
-        name: 'Bintang Ramadhan',
-        email: 'bintang@auraexam.sch.id',
-        identifier: 'NISN 0074829111',
-        departmentOrClass: 'XII IPA 1',
-        password: 'password123',
-      },
-      {
-        role: 'siswa',
-        name: 'Citra Lestari',
-        email: 'citra@auraexam.sch.id',
-        identifier: 'NISN 0074829112',
-        departmentOrClass: 'XII IPA 2',
-        password: 'password123',
-      },
-      {
-        role: 'guru',
-        name: 'Drs. Agus Salim',
-        email: 'agus.guru@auraexam.sch.id',
-        identifier: 'NIP 197905122008011005',
-        departmentOrClass: 'Fisika & IPA',
-        password: 'password123',
-      },
-    ],
   },
 };
 
-export function createEditableRowsFromTemplate(mode: UserImportMode): EditableImportRow[] {
-  const stamp = Date.now();
-  return USER_TABLE_TEMPLATES[mode].sampleRows.map((row, idx) => ({
-    ...row,
-    localId: `imp-${stamp}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
-  }));
-}
-
 export function buildTabSeparatedTable(mode: UserImportMode): string {
-  const spec = USER_TABLE_TEMPLATES[mode];
-  const headerLine = spec.headers.join('\t');
-  const dataLines = spec.sampleRows.map((row) =>
-    spec.headerKeys.map((key) => String(row[key] ?? '')).join('\t'),
-  );
-  return [headerLine, ...dataLines].join('\n');
+  return USER_TABLE_TEMPLATES[mode].headers.join('\t');
 }
 
 function escapeHtml(val: string): string {
@@ -154,24 +63,12 @@ export function buildExcelHtmlTable(mode: UserImportMode): string {
     )
     .join('');
 
-  const bodyRows = spec.sampleRows
-    .map((row) => {
-      const cells = spec.headerKeys
-        .map(
-          (key) =>
-            `<td style="padding:6px 8px;border:1px solid #cbd5e1;mso-number-format:'\\@';">${escapeHtml(String(row[key] ?? ''))}</td>`,
-        )
-        .join('');
-      return `<tr>${cells}</tr>`;
-    })
-    .join('');
-
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
 <head><meta charset="UTF-8" /></head>
 <body>
   <table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:11pt;">
     <thead><tr>${headerCells}</tr></thead>
-    <tbody>${bodyRows}</tbody>
+    <tbody></tbody>
   </table>
 </body>
 </html>`;
@@ -362,7 +259,7 @@ export function parseTableInputToEditableRows(
       email: email.trim().toLowerCase(),
       identifier: identifier.trim(),
       departmentOrClass: dept.trim(),
-      password: password.trim() || 'password123',
+      password: password.trim(),
     });
   }
 
@@ -380,52 +277,47 @@ export function validateUserImportRows(
     const rowNumber = idx + 1;
     const cleanedName = row.name.trim();
     const normalizedEmail = row.email.trim().toLowerCase();
-    const fallbackIdentifier =
-      row.identifier.trim() ||
-      (row.role === 'siswa'
-        ? `NISN 007${String(100000 + rowNumber)}`
-        : `NIP 1990${String(10000 + rowNumber)}`);
-    const fallbackDept =
-      row.departmentOrClass.trim() || (row.role === 'siswa' ? 'XII IPA 1' : 'Umum');
-    const resolvedPassword = row.password.trim() || 'password123';
+    const cleanIdentifier = row.identifier.trim();
+    const cleanDept = row.departmentOrClass.trim();
+    const cleanPassword = row.password.trim();
+
+    const base = {
+      ...row,
+      rowNumber,
+      name: cleanedName,
+      email: normalizedEmail,
+      identifier: cleanIdentifier,
+      departmentOrClass: cleanDept,
+      password: cleanPassword,
+    };
 
     if (!cleanedName) {
-      return {
-        ...row,
-        rowNumber,
-        name: cleanedName,
-        email: normalizedEmail,
-        identifier: fallbackIdentifier,
-        departmentOrClass: fallbackDept,
-        password: resolvedPassword,
-        status: 'error',
-        errorMessage: 'Nama lengkap wajib diisi.',
-      };
+      return { ...base, status: 'error', errorMessage: 'Nama lengkap wajib diisi.' };
     }
 
     if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return { ...base, status: 'error', errorMessage: 'Email login tidak valid.' };
+    }
+
+    if (!cleanIdentifier) {
       return {
-        ...row,
-        rowNumber,
-        name: cleanedName,
-        email: normalizedEmail,
-        identifier: fallbackIdentifier,
-        departmentOrClass: fallbackDept,
-        password: resolvedPassword,
+        ...base,
         status: 'error',
-        errorMessage: 'Email login tidak valid.',
+        errorMessage: row.role === 'siswa' ? 'NISN wajib diisi.' : 'NIP / Nomor identitas wajib diisi.',
+      };
+    }
+
+    if (!cleanDept) {
+      return {
+        ...base,
+        status: 'error',
+        errorMessage: row.role === 'siswa' ? 'Kelas wajib diisi.' : 'Mata pelajaran / unit wajib diisi.',
       };
     }
 
     if (existingEmails.has(normalizedEmail) || seenEmails.has(normalizedEmail)) {
       return {
-        ...row,
-        rowNumber,
-        name: cleanedName,
-        email: normalizedEmail,
-        identifier: fallbackIdentifier,
-        departmentOrClass: fallbackDept,
-        password: resolvedPassword,
+        ...base,
         status: 'duplicate',
         errorMessage: existingEmails.has(normalizedEmail)
           ? 'Email sudah terdaftar.'
@@ -434,15 +326,6 @@ export function validateUserImportRows(
     }
 
     seenEmails.add(normalizedEmail);
-    return {
-      ...row,
-      rowNumber,
-      name: cleanedName,
-      email: normalizedEmail,
-      identifier: fallbackIdentifier,
-      departmentOrClass: fallbackDept,
-      password: resolvedPassword,
-      status: 'valid',
-    };
+    return { ...base, status: 'valid' };
   });
 }

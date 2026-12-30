@@ -10,6 +10,7 @@ import {
   clearAccountRateLimit,
   clearAuthCookie,
   createRateLimiter,
+  generateTemporaryPassword,
   getAccountRateLimitStatus,
   hashPassword,
   isBcryptHash,
@@ -44,7 +45,7 @@ import { registerAIRoutes } from "./ai";
 
 const app = express();
 app.disable("x-powered-by");
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number(process.env.PORT || process.env.API_PORT || 3000);
 
 ensureUploadsDir();
 
@@ -1245,7 +1246,7 @@ app.post(
 
       clearAccountRateLimit(rateKeys);
 
-      // Transparently upgrade legacy plain/scrypt hashes to bcrypt on login
+      // Transparently upgrade legacy scrypt hashes to bcrypt on login
       const storedHash = String(row.password_hash);
       if (!isBcryptHash(storedHash)) {
         const upgraded = hashPassword(rawPassword);
@@ -2769,7 +2770,6 @@ app.post(
         name,
         username,
         email,
-        password,
         role,
         identifier,
         departmentOrClass,
@@ -2832,7 +2832,8 @@ app.post(
         cleanEmail,
         cleanIdentifier,
       );
-      const hashed = hashPassword(String(password || "password123"));
+      const temporaryPassword = generateTemporaryPassword();
+      const hashed = hashPassword(temporaryPassword);
       const cleanAssigned =
         cleanRole === "guru"
           ? normalizeServerClassList(assignedClasses)
@@ -2844,8 +2845,8 @@ app.post(
           ? normalizeServerAdditionalSubjects(additionalSubjects, cleanDept)
           : null;
       await pool.execute(
-        `INSERT INTO users (id, name, username, email, password_hash, role, identifier, department_or_class, assigned_classes_json, additional_subjects_json, active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+        `INSERT INTO users (id, name, username, email, password_hash, role, identifier, department_or_class, assigned_classes_json, additional_subjects_json, active, must_change_password)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)`,
         [
           cleanId,
           cleanName,
@@ -2868,7 +2869,7 @@ app.post(
         "USER_CREATED",
         `Menambahkan ${cleanRole}: ${cleanName} (${cleanEmail})`,
       );
-      res.json({ ok: true, id: cleanId });
+      res.json({ ok: true, id: cleanId, temporaryPassword });
     } catch (err) {
       if (isMysqlDuplicateError(err)) {
         res.status(409).json({
@@ -2898,7 +2899,6 @@ app.post(
           id: string;
           name: string;
           email: string;
-          password: string;
           role: UserRole;
           identifier: string;
           departmentOrClass: string;
@@ -2920,6 +2920,14 @@ app.post(
       );
       const conn = await pool.getConnection();
       let insertedCount = 0;
+      const createdCredentials: Array<{
+        id: string;
+        name: string;
+        email: string;
+        role: string;
+        identifier: string;
+        temporaryPassword: string;
+      }> = [];
       try {
         await conn.beginTransaction();
         for (const u of users) {
@@ -2930,7 +2938,14 @@ app.post(
           const cleanName = String(u.name ?? "")
             .trim()
             .slice(0, 150);
+          const cleanIdentifier = String(u.identifier ?? "")
+            .trim()
+            .slice(0, 80);
+          const cleanDept = String(u.departmentOrClass ?? "")
+            .trim()
+            .slice(0, 120);
           if (!cleanName || !cleanEmail || !cleanEmail.includes("@")) continue;
+          if (!cleanIdentifier || !cleanDept) continue;
           const cleanRole: UserRole =
             u.role === "admin" || u.role === "guru" || u.role === "siswa"
               ? u.role
@@ -2938,9 +2953,15 @@ app.post(
           const cleanUsername = deriveUsername(
             undefined,
             cleanEmail,
-            u.identifier,
+            cleanIdentifier,
           );
-          const hashed = hashPassword(String(u.password || "password123"));
+          const cleanId = (
+            typeof u.id === "string" && u.id.trim()
+              ? u.id.trim()
+              : `usr-${cleanRole}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+          ).slice(0, 64);
+          const temporaryPassword = generateTemporaryPassword();
+          const hashed = hashPassword(temporaryPassword);
           const cleanAssigned =
             cleanRole === "guru"
               ? normalizeServerClassList(u.assignedClasses)
@@ -2951,40 +2972,41 @@ app.post(
             cleanRole === "guru"
               ? normalizeServerAdditionalSubjects(
                   u.additionalSubjects,
-                  u.departmentOrClass,
+                  cleanDept,
                 )
               : null;
           const [result] = await conn.execute(
-            `INSERT IGNORE INTO users (id, name, username, email, password_hash, role, identifier, department_or_class, assigned_classes_json, additional_subjects_json, active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+            `INSERT IGNORE INTO users (id, name, username, email, password_hash, role, identifier, department_or_class, assigned_classes_json, additional_subjects_json, active, must_change_password)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)`,
             [
-              String(
-                u.id ||
-                  `usr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              ).slice(0, 64),
+              cleanId,
               cleanName,
               cleanUsername,
               cleanEmail,
               hashed,
               cleanRole,
-              String(u.identifier ?? "")
-                .trim()
-                .slice(0, 80) || "-",
-              String(u.departmentOrClass ?? "")
-                .trim()
-                .slice(0, 120) || "Umum",
+              cleanIdentifier,
+              cleanDept,
               cleanAssigned !== null ? JSON.stringify(cleanAssigned) : null,
               cleanAdditional !== null ? JSON.stringify(cleanAdditional) : null,
             ],
           );
-          if (
+          const affected =
             result &&
             typeof result === "object" &&
             "affectedRows" in result
-          ) {
-            insertedCount += Number(
-              (result as { affectedRows: number }).affectedRows || 0,
-            );
+              ? Number((result as { affectedRows: number }).affectedRows || 0)
+              : 0;
+          if (affected > 0) {
+            insertedCount += affected;
+            createdCredentials.push({
+              id: cleanId,
+              name: cleanName,
+              email: cleanEmail,
+              role: cleanRole,
+              identifier: cleanIdentifier,
+              temporaryPassword,
+            });
           }
         }
         await conn.commit();
@@ -3002,7 +3024,7 @@ app.post(
         "USERS_IMPORTED",
         `Import massal ${summaryText || `${insertedCount} pengguna`}`,
       );
-      res.json({ ok: true, insertedCount });
+      res.json({ ok: true, insertedCount, createdCredentials });
     } catch (err) {
       res.status(400).json({
         ok: false,
@@ -3371,52 +3393,6 @@ app.get(
       res.status(503).json({
         ok: false,
         error: err instanceof Error ? err.message : "Telemetry unavailable",
-      });
-    }
-  },
-);
-
-app.post(
-  "/api/admin/reset-demo",
-  requireAuth,
-  requireRole("admin"),
-  async (_req: Request, res: Response) => {
-    try {
-      const pool = getPool();
-      const conn = await pool.getConnection();
-      try {
-        await conn.beginTransaction();
-        await conn.query("SET FOREIGN_KEY_CHECKS = 0");
-        await conn.query("TRUNCATE TABLE violations");
-        await conn.query("TRUNCATE TABLE attempt_answers");
-        await conn.query("TRUNCATE TABLE exam_attempts");
-        await conn.query("TRUNCATE TABLE question_media_refs");
-        await conn.query("TRUNCATE TABLE question_media");
-        await conn.query("TRUNCATE TABLE questions");
-        await conn.query("TRUNCATE TABLE exams");
-        await conn.query("TRUNCATE TABLE audit_logs");
-        await conn.query("TRUNCATE TABLE user_sessions");
-        await conn.query("TRUNCATE TABLE users");
-        await conn.query("TRUNCATE TABLE global_security_config");
-        await conn.query("SET FOREIGN_KEY_CHECKS = 1");
-        await conn.commit();
-      } catch (e) {
-        await conn.rollback();
-        throw e;
-      } finally {
-        conn.release();
-      }
-
-      invalidateExamCache();
-      invalidateConfigCache();
-      invalidateUsersCache();
-      cachedTrafficCounts = null;
-      await initializeDatabase();
-      res.json({ ok: true });
-    } catch (err) {
-      res.status(500).json({
-        ok: false,
-        error: err instanceof Error ? err.message : "Reset failed",
       });
     }
   },
@@ -6327,7 +6303,7 @@ app.get(
       const schemaPath = path.resolve(process.cwd(), "database", "schema.sql");
       if (fs.existsSync(schemaPath)) {
         const schemaRaw = fs.readFileSync(schemaPath, "utf8");
-        const ddlPart = schemaRaw.split("-- Seed Data Awal")[0];
+        const ddlPart = schemaRaw.split("INSERT IGNORE INTO")[0];
         if (ddlPart) {
           lines.push(ddlPart.trim(), "");
         }
@@ -6582,6 +6558,12 @@ app.post(
       const restoreMode = mode === "replace" ? "replace" : "merge";
       const pool = getPool();
       const conn = await pool.getConnection();
+      const restoredCredentials: Array<{
+        id: string;
+        name: string;
+        email: string;
+        temporaryPassword: string;
+      }> = [];
 
       try {
         await conn.beginTransaction();
@@ -6589,10 +6571,16 @@ app.post(
 
         // Snapshot existing user hashes & active admin so accounts keep working securely
         const [existingUserRows] = await conn.query<RowDataPacket[]>(
-          `SELECT id, password_hash FROM users`,
+          `SELECT id, password_hash, must_change_password FROM users`,
         );
         const existingHashes = new Map<string, string>(
           existingUserRows.map((r) => [String(r.id), String(r.password_hash)]),
+        );
+        const existingMustChange = new Map<string, number>(
+          existingUserRows.map((r) => [
+            String(r.id),
+            Number(r.must_change_password ?? 0) ? 1 : 0,
+          ]),
         );
 
         const [currentAdminRows] = await conn.query<RowDataPacket[]>(
@@ -6657,12 +6645,24 @@ app.post(
         }
 
         for (const u of data.users) {
-          const preservedHash = existingHashes.get(u.id);
-          const passwordHash = u.password
-            ? isBcryptHash(u.password) || isScryptHash(u.password)
+          const payloadHash =
+            u.password && (isBcryptHash(u.password) || isScryptHash(u.password))
               ? u.password
-              : hashPassword(u.password)
-            : preservedHash || hashPassword("password123");
+              : null;
+          const rawExisting = existingHashes.get(u.id);
+          const dbHash =
+            rawExisting && (isBcryptHash(rawExisting) || isScryptHash(rawExisting))
+              ? rawExisting
+              : null;
+          const preservedHash = payloadHash || dbHash;
+          const temporaryPassword = preservedHash
+            ? null
+            : generateTemporaryPassword();
+          const passwordHash =
+            preservedHash ?? hashPassword(temporaryPassword as string);
+          const mustChangePassword = preservedHash
+            ? existingMustChange.get(u.id) ?? 0
+            : 1;
           const cleanEmail = String(u.email).trim().toLowerCase();
           const cleanUsername = deriveUsername(
             u.username,
@@ -6685,8 +6685,8 @@ app.post(
                 )
               : null;
           await conn.execute(
-            `INSERT INTO users (id, name, username, email, password_hash, role, identifier, department_or_class, assigned_classes_json, additional_subjects_json, avatar_url, active, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
+            `INSERT INTO users (id, name, username, email, password_hash, role, identifier, department_or_class, assigned_classes_json, additional_subjects_json, avatar_url, active, must_change_password, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
            ON DUPLICATE KEY UPDATE
             name = VALUES(name),
             username = VALUES(username),
@@ -6698,7 +6698,8 @@ app.post(
             assigned_classes_json = VALUES(assigned_classes_json),
             additional_subjects_json = VALUES(additional_subjects_json),
             avatar_url = VALUES(avatar_url),
-            active = VALUES(active)`,
+            active = VALUES(active),
+            must_change_password = VALUES(must_change_password)`,
             [
               u.id,
               u.name,
@@ -6712,9 +6713,18 @@ app.post(
               restoredAdditional,
               u.avatarUrl ?? null,
               u.active !== false ? 1 : 0,
+              mustChangePassword,
               toMysqlDateTimeStr(u.createdAt),
             ],
           );
+          if (temporaryPassword) {
+            restoredCredentials.push({
+              id: String(u.id),
+              name: String(u.name),
+              email: cleanEmail,
+              temporaryPassword,
+            });
+          }
         }
 
         // Ensure currently logged-in Admin remains available if missing from backup file
@@ -6945,7 +6955,8 @@ app.post(
 
       res.json({
         ok: true,
-        message: `Data berhasil dipulihkan (${data.users.length} akun, ${data.exams.length} paket ujian, ${(data.attempts ?? []).length} sesi ujian).`,
+        message: `Data berhasil dipulihkan (${data.users.length} akun, ${data.exams.length} paket ujian, ${(data.attempts ?? []).length} sesi ujian).${restoredCredentials.length > 0 ? ` ${restoredCredentials.length} akun menerima kata sandi sementara baru.` : ""}`,
+        restoredCredentials,
       });
     } catch (err) {
       res.status(500).json({
@@ -6964,7 +6975,7 @@ async function start() {
     );
   } else {
     console.warn(
-      `[MySQL] Offline (${dbStatus.error}). Configure MYSQL_* env variables to enable MySQL persistence.`,
+      `[MySQL] Offline (${dbStatus.error}). This server requires a working MySQL connection (set MYSQL_* env variables).`,
     );
   }
 

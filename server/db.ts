@@ -24,6 +24,7 @@ function isUsingRemoteTcp(): boolean {
 }
 
 function ensureLocalMariaDbRunning(): void {
+  if (process.env.NODE_ENV === 'production') return;
   if (isUsingRemoteTcp()) return;
   if (fs.existsSync(DEFAULT_SOCKET)) return;
   try {
@@ -230,16 +231,6 @@ export async function initializeDatabase(): Promise<DbStatus> {
         `UPDATE global_security_config
          SET managed_classes_json = JSON_ARRAY('X IPA 1', 'X IPA 2', 'XI IPA 1', 'XI IPA 2', 'XII IPA 1', 'XII IPA 2', 'XII IPA 3', 'XII IPS 1', 'XII IPS 2')
          WHERE id = 1 AND managed_classes_json IS NULL`,
-      );
-      await activePool.query(
-        `UPDATE users
-         SET assigned_classes_json = JSON_ARRAY('XII IPA 1', 'XII IPA 2', 'XII IPA 3')
-         WHERE id = 'usr-guru-1' AND assigned_classes_json IS NULL`,
-      );
-      await activePool.query(
-        `UPDATE users
-         SET assigned_classes_json = JSON_ARRAY('XII IPA 1', 'XII IPA 2', 'XII IPS 1')
-         WHERE id = 'usr-guru-2' AND assigned_classes_json IS NULL`,
       );
       await activePool.query(
         `CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs (created_at DESC)`,

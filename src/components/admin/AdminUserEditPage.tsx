@@ -46,7 +46,7 @@ interface AdminUserEditPageProps {
   users: UserAccount[];
   userSessions: UserLoginSession[];
   globalConfig: GlobalSecurityConfig;
-  dbMode: 'checking' | 'mysql' | 'local';
+  dbMode: 'checking' | 'mysql' | 'error';
   initialSelectedUserId?: string | null;
   onConsumeInitialUserId?: () => void;
   onFetchAdminUsers: (params?: {

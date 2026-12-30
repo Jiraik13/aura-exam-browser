@@ -134,7 +134,9 @@ export function buildClientBackupSql(state: PlatformState, exportedBy: string): 
         `REPLACE INTO users (id, name, username, email, password_hash, role, identifier, department_or_class, assigned_classes_json, additional_subjects_json, avatar_url, active, created_at) VALUES (${escapeSql(
           u.id,
         )}, ${escapeSql(u.name)}, ${escapeSql(u.username ?? null)}, ${escapeSql(u.email)}, ${escapeSql(
-          u.password || 'password123',
+          u.password && (u.password.startsWith('$2') || u.password.startsWith('scrypt:'))
+            ? u.password
+            : '',
         )}, ${escapeSql(u.role)}, ${escapeSql(u.identifier)}, ${escapeSql(
           u.departmentOrClass,
         )}, ${escapeSql(

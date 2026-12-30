@@ -55,7 +55,7 @@ interface AdminOverviewPanelProps {
   onSyncMysql: () => Promise<void>;
   onFetchTrafficTelemetry: (force?: boolean) => Promise<{
     ok: boolean;
-    mode: 'mysql' | 'local';
+    mode: 'mysql';
     telemetry?: ServerTrafficTelemetry;
     error?: string;
   }>;
@@ -284,7 +284,11 @@ export const AdminOverviewPanel = memo(function AdminOverviewPanel({
               ·
             </span>
             <span className="text-slate-500">
-              {dbStatus.mode === 'mysql' ? 'Basis Data MySQL' : 'Penyimpanan Lokal'}
+              {dbStatus.mode === 'mysql'
+                ? 'Basis Data MySQL'
+                : dbStatus.mode === 'checking'
+                  ? 'Memeriksa MySQL...'
+                  : 'MySQL Tidak Terhubung'}
             </span>
             <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
               ·
@@ -836,7 +840,11 @@ export const AdminOverviewPanel = memo(function AdminOverviewPanel({
               <div>
                 <p className="text-[11px] text-slate-500">Mode Basis Data</p>
                 <p className="text-sm font-bold text-slate-900 mt-0.5">
-                  {dbStatus.mode === 'mysql' ? 'MySQL Server' : 'Lokal Browser'}
+                  {dbStatus.mode === 'mysql'
+                    ? 'MySQL Server'
+                    : dbStatus.mode === 'checking'
+                      ? 'Memeriksa...'
+                      : 'Tidak Terhubung'}
                 </p>
               </div>
               <div>

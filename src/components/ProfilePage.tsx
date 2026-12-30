@@ -393,11 +393,11 @@ export const ProfilePage = memo(function ProfilePage({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 w-full max-w-full min-w-0">
       {/* 1. Identitas Pengguna */}
-      <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5 min-w-0">
+      <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 w-full max-w-full min-w-0">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5 min-w-0 flex-1">
             <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0">
               {user.avatarUrl ? (
                 <OptimizedImage
@@ -438,44 +438,46 @@ export const ProfilePage = memo(function ProfilePage({
               </button>
             </div>
 
-            <div className="min-w-0 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+            <div className="min-w-0 w-full space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight min-w-0 max-w-full break-words">
                   {user.name}
                 </h1>
                 <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${roleBadgeClass}`}
+                  className={`inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border shrink-0 ${roleBadgeClass}`}
                 >
-                  <Shield className="w-3 h-3" />
-                  {roleLabel}
+                  <Shield className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{roleLabel}</span>
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-                <span className="inline-flex items-center gap-1.5 font-mono">
-                  <UserIcon className="w-3.5 h-3.5 text-slate-400" />@
-                  {derivedUsername}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 min-w-0">
+                <span className="inline-flex items-center gap-1.5 font-mono min-w-0 max-w-full">
+                  <UserIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span className="min-w-0 break-all">@{derivedUsername}</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 break-all">
+                <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
                   <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  {user.email}
+                  <span className="min-w-0 break-all">{user.email}</span>
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 pt-0.5">
-                <span className="inline-flex items-center gap-1 font-mono">
-                  <BadgeCheck className="w-3.5 h-3.5 text-emerald-600" />
-                  {user.identifier} • {user.departmentOrClass}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 pt-0.5 min-w-0">
+                <span className="inline-flex items-center gap-1 font-mono min-w-0 max-w-full">
+                  <BadgeCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span className="min-w-0 break-all">
+                    {user.identifier} • {user.departmentOrClass}
+                  </span>
                 </span>
-                <span className="inline-flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                  Terdaftar: {formatDateId(user.createdAt)}
+                <span className="inline-flex items-center gap-1 min-w-0 max-w-full">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span className="min-w-0 break-words">Terdaftar: {formatDateId(user.createdAt)}</span>
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
             <input
               ref={fileInputRef}
               type="file"
@@ -517,26 +519,26 @@ export const ProfilePage = memo(function ProfilePage({
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.16 }}
               role="status"
-              className={`mt-4 p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
+              className={`mt-4 p-3 rounded-xl border text-xs font-semibold flex items-start gap-2 min-w-0 ${
                 avatarNotice.type === "success"
                   ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                   : "bg-red-50 border-red-200 text-red-700"
               }`}
             >
               {avatarNotice.type === "success" ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               ) : (
-                <AlertCircle className="w-4 h-4 shrink-0" />
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               )}
-              <span>{avatarNotice.text}</span>
+              <span className="min-w-0 break-words">{avatarNotice.text}</span>
             </motion.div>
           )}
         </AnimatePresence>
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start min-w-0">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start min-w-0 w-full max-w-full">
         {/* 2. Formulir Informasi Pribadi */}
-        <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-5 min-w-0">
+        <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-5 min-w-0 w-full max-w-full">
           <div className="border-b border-slate-100 pb-4">
             <h2 className="text-base font-bold text-slate-900">
               Informasi Pribadi
@@ -555,25 +557,25 @@ export const ProfilePage = memo(function ProfilePage({
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.16 }}
                 role="status"
-                className={`p-3.5 rounded-lg border text-xs font-semibold flex items-center gap-2 ${
+                className={`p-3.5 rounded-lg border text-xs font-semibold flex items-start gap-2 min-w-0 ${
                   profileNotice.type === "success"
                     ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                     : "bg-rose-50 border-rose-200 text-rose-700"
                 }`}
               >
                 {profileNotice.type === "success" ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                 ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 )}
-                <span>{profileNotice.text}</span>
+                <span className="min-w-0 break-words">{profileNotice.text}</span>
               </motion.div>
             )}
           </AnimatePresence>
 
           <form
             onSubmit={(e) => void handleSaveProfile(e)}
-            className="space-y-4"
+            className="space-y-4 min-w-0"
           >
             <div>
               <label
@@ -614,54 +616,54 @@ export const ProfilePage = memo(function ProfilePage({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 min-w-0">
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold text-slate-500 mb-1">
                   Username (Read-Only)
                 </label>
-                <div className="min-h-[42px] px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono font-semibold text-slate-600 flex items-center">
+                <div className="min-h-[42px] px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono font-semibold text-slate-600 flex items-center min-w-0 break-all">
                   @{derivedUsername}
                 </div>
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold text-slate-500 mb-1">
                   Role & Hak Akses
                 </label>
-                <div className="min-h-[42px] px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-between">
-                  <span>{roleLabel}</span>
-                  <Shield className="w-3.5 h-3.5 text-slate-400" />
+                <div className="min-h-[42px] px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-between gap-2 min-w-0">
+                  <span className="min-w-0 break-words">{roleLabel}</span>
+                  <Shield className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold text-slate-500 mb-1">
                   ID / NIP
                 </label>
-                <div className="min-h-[42px] px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono text-slate-600 flex items-center truncate">
+                <div className="min-h-[42px] px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono text-slate-600 flex items-center min-w-0 break-all">
                   {user.identifier}
                 </div>
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold text-slate-500 mb-1">
                   {user.role === "guru"
                     ? "Mata Pelajaran Utama"
                     : "Unit / Mata Pelajaran"}
                 </label>
-                <div className="min-h-[42px] px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 font-semibold flex items-center truncate">
+                <div className="min-h-[42px] px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 font-semibold flex items-center min-w-0 break-words">
                   {user.departmentOrClass}
                 </div>
               </div>
             </div>
 
             {user.role === "guru" && (
-              <div className="p-4 rounded-xl border border-emerald-200/80 bg-emerald-50/40 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                      <BookOpen className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>
+              <div className="p-4 rounded-xl border border-emerald-200/80 bg-emerald-50/40 space-y-3 min-w-0 max-w-full">
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 min-w-0">
+                      <BookOpen className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span className="min-w-0 break-words">
                         Mata Pelajaran Tambahan (Jika Mengajar ≥ 2 Mapel)
                       </span>
                     </h3>
@@ -675,31 +677,31 @@ export const ProfilePage = memo(function ProfilePage({
                 {subjectsNotice && (
                   <div
                     role="status"
-                    className={`p-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 ${
+                    className={`p-2.5 rounded-lg border text-[11px] font-semibold flex items-start gap-1.5 min-w-0 ${
                       subjectsNotice.type === "success"
                         ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                         : "bg-red-50 border-red-200 text-red-700"
                     }`}
                   >
                     {subjectsNotice.type === "success" ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                     ) : (
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                     )}
-                    <span>{subjectsNotice.text}</span>
+                    <span className="min-w-0 break-words">{subjectsNotice.text}</span>
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold">
-                    <span>Utama: {teacherSubjects.primarySubject}</span>
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <span className="inline-flex items-center gap-1 max-w-full px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold">
+                    <span className="min-w-0 break-words">Utama: {teacherSubjects.primarySubject}</span>
                   </span>
                   {teacherSubjects.additionalSubjects.map((subj) => (
                     <span
                       key={`profile-subj-${subj}`}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-800 text-[11px] font-bold"
+                      className="inline-flex items-center gap-1.5 max-w-full px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-800 text-[11px] font-bold"
                     >
-                      <span>{subj}</span>
+                      <span className="min-w-0 break-words">{subj}</span>
                       {onUpdateTeacherSubjects && (
                         <button
                           type="button"
@@ -786,14 +788,14 @@ export const ProfilePage = memo(function ProfilePage({
         </section>
 
         {/* 3. Formulir Perubahan Password */}
-        <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-5 min-w-0">
-          <div className="border-b border-slate-100 pb-4 flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+        <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-5 min-w-0 w-full max-w-full">
+          <div className="border-b border-slate-100 pb-4 flex items-start justify-between gap-3 min-w-0">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 min-w-0">
                 <KeyRound
-                  className={`w-4 h-4 ${isAdmin ? "text-indigo-600" : "text-emerald-700"}`}
+                  className={`w-4 h-4 shrink-0 ${isAdmin ? "text-indigo-600" : "text-emerald-700"}`}
                 />
-                <span>Ubah Password</span>
+                <span className="min-w-0 break-words">Ubah Password</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Minimal 8 karakter dan disimpan terenkripsi dengan bcrypt.
@@ -810,25 +812,25 @@ export const ProfilePage = memo(function ProfilePage({
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.16 }}
                 role="status"
-                className={`p-3.5 rounded-lg border text-xs font-semibold flex items-center gap-2 ${
+                className={`p-3.5 rounded-lg border text-xs font-semibold flex items-start gap-2 min-w-0 ${
                   passwordNotice.type === "success"
                     ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                     : "bg-rose-50 border-rose-200 text-rose-700"
                 }`}
               >
                 {passwordNotice.type === "success" ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                 ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 )}
-                <span>{passwordNotice.text}</span>
+                <span className="min-w-0 break-words">{passwordNotice.text}</span>
               </motion.div>
             )}
           </AnimatePresence>
 
           <form
             onSubmit={(e) => void handleSavePassword(e)}
-            className="space-y-4"
+            className="space-y-4 min-w-0"
           >
             <div>
               <label
